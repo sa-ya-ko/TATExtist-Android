@@ -702,3 +702,15 @@
      - `saveCurrentNote()` を独立した共通関数として切り出し。
      - 文字入力時（`updateTitle`, `updateContent`）に500msのDebounce自動保存を導入。
      - `EditorScreen` に `DisposableEffect` と `LifecycleEventObserver` を配置し、ホーム画面移行やタスクキル前の `ON_PAUSE` を検知して即座に `saveCurrentNote()` を強制実行。直前の入力データ消失を完全に防止。
+
+---
+
+## Bug 053: About画面（ボトムシート）で `painterResource(R.mipmap.ic_launcher)` を使用したことによる起動クラッシュ
+- **現象 (What):**
+  - メモ一覧画面の検索バー右端に配置した ⓘ（アプリ情報）ボタンをタップすると、Aboutボトムシートが開かずアプリが即座に強制終了（クラッシュ）する。
+- **原因 (Why):**
+  - `AboutBottomSheet.kt` 内でアプリアイコンを表示するために `painterResource(id = R.mipmap.ic_launcher)` を直接呼び出していた。
+  - Android 8.0（API 26）以降では `R.mipmap.ic_launcher` が `mipmap-anydpi-v26/ic_launcher.xml`（`<adaptive-icon>` 定義のXML）を参照するが、Jetpack Compose の `painterResource` は VectorDrawable（`<vector>`）とラスター画像（PNG/JPG/WEBP）のみをサポートしており、`<adaptive-icon>` XML を渡すと `IllegalArgumentException: Only VectorDrawables and rasterized asset types are supported` を投げてクラッシュする仕様となっていた。
+- **対策 (How):**
+  - 背景色（`#C4E8D8`）と前景イラストを合成したラスターPNG画像 `app/src/main/res/drawable/app_icon.png` を別途生成・配置。
+  - `AboutBottomSheet.kt` の参照先を `painterResource(id = R.drawable.app_icon)` へ変更し、Androidの全バージョンで安全にアイコンを表示できるように修正。

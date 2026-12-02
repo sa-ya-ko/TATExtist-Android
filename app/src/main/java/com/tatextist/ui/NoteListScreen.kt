@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.PushPin
@@ -48,6 +49,9 @@ fun NoteListScreen(
 ) {
     // 表示モード: 通常の一覧 or アーカイブ一覧
     var showArchivedOnly by remember { mutableStateOf(false) }
+
+    // アプリ情報（About）ボトムシートの表示状態
+    var showAboutBottomSheet by remember { mutableStateOf(false) }
 
     // 削除確認ダイアログの表示対象メモ（null のときは非表示）
     var noteToDelete by remember { mutableStateOf<NoteItem?>(null) }
@@ -161,6 +165,18 @@ fun NoteListScreen(
                                 imageVector = if (showArchivedOnly) Icons.Default.Unarchive else Icons.Default.Archive,
                                 contentDescription = if (showArchivedOnly) "メモ一覧に戻る" else "アーカイブを見る",
                                 tint = if (showArchivedOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        // アプリ情報（About）アイコンボタン
+                        IconButton(
+                            onClick = { showAboutBottomSheet = true },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "アプリ情報",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -321,6 +337,13 @@ fun NoteListScreen(
                 dismissButton = null,
                 shape = RoundedCornerShape(28.dp),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+        }
+
+        // アプリ情報（About）ボトムシート
+        if (showAboutBottomSheet) {
+            AboutBottomSheet(
+                onDismissRequest = { showAboutBottomSheet = false }
             )
         }
     }
