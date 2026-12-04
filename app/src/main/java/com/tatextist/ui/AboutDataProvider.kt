@@ -74,6 +74,12 @@ object AboutDataProvider {
                 url = "https://github.com/googleapis/google-api-java-client"
             ),
             OssLicenseItem(
+                name = "Firebase Android SDK (Google Analytics)",
+                author = "Google LLC",
+                licenseName = "Apache License 2.0",
+                url = "https://github.com/firebase/firebase-android-sdk"
+            ),
+            OssLicenseItem(
                 name = "Kotlin / Kotlin Coroutines",
                 author = "JetBrains s.r.o.",
                 licenseName = "Apache License 2.0",
@@ -91,7 +97,7 @@ object AboutDataProvider {
             当アプリ内で作成・保存されたメモ、原稿、設定データは、すべてユーザーの端末内（ローカルストレージ）にのみ保存されます。ユーザーの執筆内容が当方のサーバーに無断で送信・閲覧されることは一切ありません。
             
             2. アクセス解析・品質改善（アナリティクス）
-            当アプリでは、サービス向上・不具合修正を目的として、匿名化された利用状況データ（クラッシュログ、利用統計等）を収集するアクセス解析ツール（Firebase Analytics等）を利用する場合があります。これらは統計データとしてのみ使用され、個人を特定する情報は含まれません。
+            当アプリでは、サービス向上・不具合修正を目的として、匿名化された利用状況データ（クラッシュログ、利用統計等）を収集するアクセス解析ツール（Google Analytics / Firebase Analytics 等）を利用する場合があります。これらは統計データとしてのみ使用され、個人を特定する情報は含まれません。
             
             3. 広告の配信について
             当アプリでは、今後の運営および機能提供のため、第三者配信事業者（Google AdMob等）による広告を配信する場合があります。広告配信事業者は、最適な広告を表示するために広告IDやCookie等の技術を利用して非個人情報を収集することがあります。

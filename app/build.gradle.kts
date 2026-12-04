@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -74,6 +75,10 @@ dependencies {
     }
     implementation("com.google.crypto.tink:tink-android:1.8.0")
     implementation("androidx.datastore:datastore-preferences:1.0.0")
+
+    // Google Analytics (Firebase Analytics)
+    implementation(platform("com.google.firebase:firebase-bom:33.0.0"))
+    implementation("com.google.firebase:firebase-analytics")
     
     // Testing
     testImplementation("junit:junit:4.13.2")

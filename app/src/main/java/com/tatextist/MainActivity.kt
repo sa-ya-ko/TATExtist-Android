@@ -57,6 +57,17 @@ class MainActivity : ComponentActivity() {
                 viewModel.toggleDarkMode(systemInDark)
             }
 
+            // Google Analytics（Firebase Analytics）送信係を準備し、画面切り替えを匿名計測
+            val analyticsSender = remember {
+                com.tatextist.utils.FirebaseAnalyticsSender(applicationContext)
+            }
+            LaunchedEffect(uiState.screenMode) {
+                com.tatextist.utils.AnalyticsHelper.trackScreen(
+                    screenMode = uiState.screenMode,
+                    sender = analyticsSender
+                )
+            }
+
             // アプリ全体のテーマ（色やフォントの設定）を適用します
             TATExtistTheme(darkTheme = uiState.isDarkMode) {
                 Surface(

@@ -714,3 +714,14 @@
 - **対策 (How):**
   - 背景色（`#C4E8D8`）と前景イラストを合成したラスターPNG画像 `app/src/main/res/drawable/app_icon.png` を別途生成・配置。
   - `AboutBottomSheet.kt` の参照先を `painterResource(id = R.drawable.app_icon)` へ変更し、Androidの全バージョンで安全にアイコンを表示できるように修正。
+
+---
+
+## Bug 054: Firebase BoM 33.10.0 導入時の Kotlin メタデータバージョン不整合によるコンパイルエラー
+- **現象 (What):**
+  - Google Analytics（`com.google.firebase:firebase-analytics`）を `firebase-bom:33.10.0` 経由で追加してビルドした際、`:app:compileDebugKotlin` で `Module was compiled with an incompatible version of Kotlin. The binary version of its metadata is 2.1.0, expected version is 1.9.0.` が発生しビルドが失敗する。
+- **原因 (Why):**
+  - `firebase-bom:33.10.0` に含まれる `play-services-measurement-api:22.3.0` / `play-services-measurement-impl:22.3.0` が Kotlin 2.1.0 でコンパイルされていたのに対し、本プロジェクトの Kotlin Gradle プラグインは `1.9.0`（Compose Compiler `1.5.1` 対応）だったため、Kotlin メタデータのバージョン互換性エラーが発生した。
+- **対策 (How):**
+  - プロジェクト全体の Kotlin を 2.1 系へ移行すると Compose Compiler 移行など影響範囲が大きくなるため、`app/build.gradle.kts` の Firebase BoM を Kotlin 1.9.0 互換の安定版である `com.google.firebase:firebase-bom:33.0.0` に変更。
+  - これにより既存コード・ビルド構成への副作用なくコンパイル・単体テストおよび実機での Google Analytics 送信（HTTP 204）を正常化させた。

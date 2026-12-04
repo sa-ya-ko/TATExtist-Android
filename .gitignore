@@ -42,3 +42,6 @@ local.properties
 
 # Module specific
 app/build/
+
+# Firebase config (local only)
+app/google-services.json
