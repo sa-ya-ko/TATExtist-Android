@@ -172,6 +172,12 @@ fun VerticalEditor(
                     val converted = HtmlTextConverter.convertToHtml(value.text)
                     if (converted.isNotBlank()) converted else "<div><br></div>"
                 }
+                val initialPrintCss = com.tatextist.utils.PrintHelper.buildPrintCss(
+                    printPageSizeCss = printPageSizeCss,
+                    margins = margins,
+                    fontFamilyCss = fontFamilyCss,
+                    fontSize = fontSize
+                )
                 val html = """
                     <!DOCTYPE html>
                     <html>
@@ -279,64 +285,7 @@ fun VerticalEditor(
                                     padding: ${margins.top}px ${margins.right}px ${margins.bottom}px ${margins.left}px;
                                 }
                             }
-                            @media print {
-                                @page {
-                                    size: $printPageSizeCss;
-                                    margin: 0;
-                                }
-                                html, body {
-                                    display: block;
-                                    writing-mode: vertical-rl;
-                                    direction: ltr;
-                                    margin: 0;
-                                    padding: 0;
-                                    background-color: #ffffff;
-                                    overflow: visible;
-                                }
-                                #editor {
-                                    display: block;
-                                    writing-mode: vertical-rl;
-                                    direction: ltr;
-                                    box-sizing: border-box;
-                                    margin: 0;
-                                    padding: ${margins.top}px ${margins.right}px ${margins.bottom}px ${margins.left}px;
-                                    background-color: #ffffff;
-                                    color: #000000;
-                                    font-family: $fontFamilyCss;
-                                    font-size: ${fontSize}px;
-                                    line-height: 2;
-                                    outline: none;
-                                    border: none;
-                                    border-radius: 0;
-                                    box-shadow: none;
-                                    overflow: visible;
-                                    word-break: break-all;
-                                    white-space: pre-wrap;
-                                    -webkit-print-color-adjust: exact;
-                                    print-color-adjust: exact;
-                                }
-                                #editor > div, #editor > p, #editor > h1, #editor > h2, #editor > h3, #editor > h4 {
-                                    break-inside: avoid;
-                                    page-break-inside: avoid;
-                                }
-                                #editor .bullet-line {
-                                    padding-top: 2.5em;
-                                    text-indent: -1em;
-                                }
-                                #editor h1, #editor h2, #editor h3, #editor h4 {
-                                    margin: 0;
-                                    padding: 0;
-                                    font-weight: bold;
-                                    display: block;
-                                }
-                                #editor h1 { font-size: 1.75em; line-height: 1.6; }
-                                #editor h2 { font-size: 1.4em; line-height: 1.6; }
-                                #editor h3 { font-size: 1.2em; line-height: 1.7; }
-                                #editor h4 { font-size: 1.1em; line-height: 1.8; }
-                                #editor h1 ruby, #editor h2 ruby, #editor h3 ruby, #editor h4 ruby {
-                                    font-size: inherit;
-                                }
-                            }
+                            $initialPrintCss
                         </style>
                     </head>
                     <body>
@@ -1148,6 +1097,16 @@ fun VerticalEditor(
             if (themeSignature != lastThemeSignatureRef[0]) {
                 lastThemeSignatureRef[0] = themeSignature
 
+                val updatedPrintCssEscaped = com.tatextist.utils.PrintHelper.buildPrintCss(
+                    printPageSizeCss = printPageSizeCss,
+                    margins = margins,
+                    fontFamilyCss = fontFamilyCss,
+                    fontSize = fontSize
+                )
+                    .replace("\\", "\\\\")
+                    .replace("'", "\\'")
+                    .replace("\n", " ")
+
                 val themeJs = """
                     window.indentWidth = $indentWidth;
                     var ed = document.getElementById('editor');
@@ -1165,8 +1124,7 @@ fun VerticalEditor(
                     }
                     var dynamicStyleEl = document.getElementById('dynamic-editor-style');
                     if (dynamicStyleEl) {
-                        var fontFam = "${fontFamilyCss.replace("'", "\\'")}";
-                        dynamicStyleEl.textContent = 
+                        dynamicStyleEl.textContent =
                             '@media screen { ' +
                                 'html, body { background-color: $surfaceColorCss; } ' +
                                 '#editor { background-color: $surfaceColorCss; color: $textColorCss; padding: ${margins.top}px ${margins.right}px ${margins.bottom}px ${margins.left}px; } ' +
@@ -1174,16 +1132,7 @@ fun VerticalEditor(
                                 '#editor u { text-decoration-color: $textColorCss; } ' +
                                 '#editor .bullet-line { padding-top: 2.5em; text-indent: -1em; } ' +
                             '} ' +
-                            '@media print { ' +
-                                '@page { size: $printPageSizeCss; margin: 0; } ' +
-                                'html, body { display: block; writing-mode: vertical-rl; direction: ltr; margin: 0; padding: 0; background-color: #ffffff; overflow: visible; } ' +
-                                '#editor { display: block; writing-mode: vertical-rl; direction: ltr; box-sizing: border-box; margin: 0; padding: ${margins.top}px ${margins.right}px ${margins.bottom}px ${margins.left}px; background-color: #ffffff; color: #000000; font-family: ' + fontFam + '; font-size: ${fontSize}px; line-height: 2; outline: none; border: none; border-radius: 0; box-shadow: none; overflow: visible; word-break: break-all; white-space: pre-wrap; -webkit-print-color-adjust: exact; print-color-adjust: exact; } ' +
-                                '#editor > div, #editor > p, #editor > h1, #editor > h2, #editor > h3, #editor > h4 { break-inside: avoid; page-break-inside: avoid; } ' +
-                                '.highlight-all-rubies ruby { background-color: transparent; box-shadow: none; } ' +
-                                '#editor ruby rt { color: #000000; } ' +
-                                '#editor u { text-decoration-color: #000000; } ' +
-                                '#editor .bullet-line { padding-top: 2.5em; text-indent: -1em; } ' +
-                            '}';
+                            '$updatedPrintCssEscaped';
                     }
                 """.trimIndent()
                 webView.evaluateJavascript(themeJs, null)

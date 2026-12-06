@@ -725,3 +725,17 @@
 - **対策 (How):**
   - プロジェクト全体の Kotlin を 2.1 系へ移行すると Compose Compiler 移行など影響範囲が大きくなるため、`app/build.gradle.kts` の Firebase BoM を Kotlin 1.9.0 互換の安定版である `com.google.firebase:firebase-bom:33.0.0` に変更。
   - これにより既存コード・ビルド構成への副作用なくコンパイル・単体テストおよび実機での Google Analytics 送信（HTTP 204）を正常化させた。
+
+---
+
+## Bug 055: PDF出力時に上下余白を広げると1ページ目後半（左側）に大きな空白が生じる不具合
+- **現象 (What):**
+  - 長めの段落（1つの `<div>`）を含む原稿で、上下余白を 20px から 30px へ変更して PDF 出力すると、1ページ目の左半分に大きな空白がぽっかりと空き、その段落が丸ごと2ページ目の先頭へ押し出されてしまう。
+- **原因 (Why):**
+  - `VerticalEditor.kt` の印刷用CSS（`@media print`、初回HTMLと動的更新JSの2箇所）に `#editor > div, #editor > p, #editor > h1, ... { break-inside: avoid; page-break-inside: avoid; }` が設定されていた。
+  - 上下余白を 20px → 30px に増やしたことで1列あたりの収容文字数が減り、長い段落（`<div>`）の列数が 10列 → 11列に増加して1ページ目の残りスペース（約10列分）に1列だけ収まらなくなった際、`break-inside: avoid;` の制約によって段落全体が2ページ目へ丸ごと送られたため。
+  - また、`page-break-inside` は MDN 上で非推奨（Deprecated）のプロパティであり、動的更新JS側の `@media print` には見出しサイズ定義（`h1`〜`h4`）が欠落していた。
+- **対策 (How):**
+  - 印刷用CSSの生成ロジックを `PrintHelper.buildPrintCss(...)` へ共通化し、`VerticalEditor.kt` の初回HTML・動的更新JSの両方から参照するよう統一。
+  - 本文段落（`#editor > div, #editor > p`）は `break-inside: auto; orphans: 1; widows: 1;` としてページ左端まで1列単位で自然に埋めて次ページへ続くように修正。
+  - 見出し（`#editor > h1〜h4`）は `break-inside: avoid; break-after: avoid;`、ルビ（`#editor ruby`）は `break-inside: avoid;` のみ残して保護し、非推奨の `page-break-inside` を削除。単体テスト（`PrintHelperTest`）および実機PDF出力で解消を確認。
