@@ -1424,8 +1424,12 @@ fun VerticalEditor(
                                     // ルビタグの直後に確実な踏み台として \u200B を付与
                                     // 選択範囲が <u> 内にある場合、ルビの外側（または内側）にも <u> を維持する
                                     var startNode = range.startContainer;
+                                    if (!range.collapsed && startNode.nodeType === 3 && range.startOffset === startNode.length && range.endContainer) {
+                                        startNode = range.endContainer;
+                                    }
                                     var startEl = (startNode.nodeType === 3 ? startNode.parentElement : startNode);
                                     var parentU = startEl ? startEl.closest('u') : null;
+                                    var clonedSelForStyle = range.cloneContents();
                                     
                                     var editorEl = document.getElementById('editor');
 
@@ -1433,22 +1437,43 @@ fun VerticalEditor(
                                     var parentColor = startEl ? startEl.closest('[style*="color"], font[color]') : null;
                                     if (parentColor === editorEl) parentColor = null;
                                     var colorVal = parentColor ? (parentColor.style.color || parentColor.getAttribute('color')) : null;
+                                    if (!colorVal && clonedSelForStyle) {
+                                        var innerColorEl = clonedSelForStyle.querySelector('[style*="color"], font[color]');
+                                        if (innerColorEl) colorVal = innerColorEl.style.color || innerColorEl.getAttribute('color');
+                                    }
                                     
                                     // 選択テキストに適用されていたフォント指定を抽出して親文字に引き継ぐ（#editor枠は除外）
                                     var parentFont = startEl ? startEl.closest('[style*="font-family"], font[face]') : null;
                                     if (parentFont === editorEl) parentFont = null;
                                     var fontVal = parentFont ? (parentFont.style.fontFamily || parentFont.getAttribute('face')) : null;
+                                    if (!fontVal && clonedSelForStyle) {
+                                        var innerFontEl = clonedSelForStyle.querySelector('[style*="font-family"], font[face]');
+                                        if (innerFontEl) fontVal = innerFontEl.style.fontFamily || innerFontEl.getAttribute('face');
+                                    }
+
+                                    // 選択テキストに明示的に適用されていた文字サイズ（px等）を抽出してルビに引き継ぐ（#editor枠・見出し本体は除外）
+                                    var parentSize = startEl ? startEl.closest('[style*="font-size"]') : null;
+                                    if (parentSize === editorEl || (parentSize && /^H[1-4]$/.test(parentSize.tagName))) {
+                                        parentSize = null;
+                                    }
+                                    var sizeVal = parentSize ? parentSize.style.fontSize : null;
+                                    if (!sizeVal && clonedSelForStyle) {
+                                        var innerSizeEl = clonedSelForStyle.querySelector('[style*="font-size"]');
+                                        if (innerSizeEl && innerSizeEl.style.fontSize) sizeVal = innerSizeEl.style.fontSize;
+                                    }
 
                                     var styledBase = baseText;
                                     var innerStyle = '';
                                     if (colorVal) innerStyle += 'color: ' + colorVal + ';';
                                     if (fontVal) innerStyle += 'font-family: ' + fontVal + ';';
+                                    if (sizeVal && /px$/i.test(sizeVal.trim())) innerStyle += 'font-size: ' + sizeVal + ';';
                                     
                                     if (innerStyle.length > 0) {
                                         styledBase = '<span style="' + innerStyle + '">' + baseText + '</span>';
                                     }
 
-                                    var rubyHtml = '<ruby>' + styledBase + '<rt>${actualRuby}</rt></ruby>';
+                                    var rubyAttrs = sizeVal ? (' style="font-size: ' + sizeVal + ';" data-custom-size="true"') : '';
+                                    var rubyHtml = '<ruby' + rubyAttrs + '>' + styledBase + '<rt>${actualRuby}</rt></ruby>';
                                     var html = parentU ? "<u>" + rubyHtml + "</u>" : rubyHtml;
 
                                     window.ignoreSelectionChange = true;
@@ -1465,10 +1490,10 @@ fun VerticalEditor(
                                     // 挿入後、キャレットをルビの外側に確実に倒す
                                     var edEl = document.getElementById('editor');
 
-                                    // 見出し要素（h1〜h4）の中で挿入された場合、ブラウザが勝手に付けたインラインの font-size をリセット
+                                    // 見出し要素（h1〜h4）の中で挿入された場合、明示サイズ指定のないルビにブラウザが勝手に付けた font-size のみリセット
                                     var headingParent = range.startContainer.parentElement ? range.startContainer.parentElement.closest('h1, h2, h3, h4') : null;
                                     if (headingParent) {
-                                        var rubies = headingParent.querySelectorAll('ruby');
+                                        var rubies = headingParent.querySelectorAll('ruby:not([data-custom-size])');
                                         rubies.forEach(function(rb) {
                                             rb.style.removeProperty('font-size');
                                         });
