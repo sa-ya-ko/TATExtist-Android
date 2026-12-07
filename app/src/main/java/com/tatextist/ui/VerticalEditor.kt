@@ -307,7 +307,102 @@ fun VerticalEditor(
                             setHeight();
                             window.addEventListener('resize', setHeight);
 
+                            // カーソルが指定要素（主に <ruby>）の先頭（手前に文字がない0文字目）にあるか判定する関数
+                            function isCaretAtStartOfElement(containerEl, node, offset) {
+                                if (!containerEl || !node || offset !== 0) return false;
+                                if (node === containerEl) return true;
+                                var n = node;
+                                while (n && n !== containerEl) {
+                                    var prev = n.previousSibling;
+                                    while (prev) {
+                                        if ((prev.textContent || '').replace(/\u200B/g, '').length > 0) return false;
+                                        prev = prev.previousSibling;
+                                    }
+                                    n = n.parentNode;
+                                }
+                                return n === containerEl;
+                            }
+
+                            // ルビ先頭にカーソルがある状態でスペース（インデント）を挿入する際、<ruby>の外側（直前）へ挿入する関数
+                            window.insertSpacesOutsideRubyIfNeeded = function(spaces) {
+                                var sel = window.getSelection();
+                                if (sel && sel.rangeCount > 0 && sel.isCollapsed) {
+                                    var range = sel.getRangeAt(0);
+                                    var startNode = range.startContainer;
+                                    var startOff = range.startOffset;
+                                    var el = (startNode.nodeType === 3) ? startNode.parentElement : startNode;
+                                    var insideRuby = el ? el.closest('ruby') : null;
+                                    if (insideRuby && editor.contains(insideRuby) && isCaretAtStartOfElement(insideRuby, startNode, startOff)) {
+                                        var prev = insideRuby.previousSibling;
+                                        var targetTextNode;
+                                        if (prev && prev.nodeType === 3) {
+                                            prev.nodeValue = (prev.nodeValue || '') + spaces;
+                                            targetTextNode = prev;
+                                        } else {
+                                            targetTextNode = document.createTextNode(spaces);
+                                            insideRuby.parentNode.insertBefore(targetTextNode, insideRuby);
+                                        }
+                                        var newRange = document.createRange();
+                                        newRange.setStart(targetTextNode, targetTextNode.nodeValue.length);
+                                        newRange.collapse(true);
+                                        sel.removeAllRanges();
+                                        sel.addRange(newRange);
+                                        window.lastCaretRange = newRange.cloneRange();
+                                        window.savedRange = newRange.cloneRange();
+                                        return true;
+                                    }
+                                }
+                                document.execCommand('insertText', false, spaces);
+                                return false;
+                            };
+
                             editor.addEventListener('input', function(e) {
+                                // ルビ（<ruby>）の親文字先頭に混入した空白（インデント等）を<ruby>の外側（直前）へ移動して、ふりがなとのズレを防ぐ
+                                var selForRubySpace = window.getSelection();
+                                var caretWasInMovedSpace = false;
+                                var movedSpaceNode = null;
+                                var rubiesForSpace = editor.querySelectorAll('ruby');
+                                rubiesForSpace.forEach(function(rb) {
+                                    var firstChild = rb.firstChild;
+                                    while (firstChild && firstChild.nodeType === 1 && firstChild.nodeName.toUpperCase() !== 'RT') {
+                                        firstChild = firstChild.firstChild;
+                                    }
+                                    if (firstChild && firstChild.nodeType === 3) {
+                                        var val = firstChild.nodeValue || '';
+                                        var m = val.match(/^[ 　]+/);
+                                        if (m) {
+                                            var leadingSpaces = m[0];
+                                            var curSelNode = (selForRubySpace && selForRubySpace.rangeCount > 0) ? selForRubySpace.anchorNode : null;
+                                            var curSelOff = (selForRubySpace && selForRubySpace.rangeCount > 0) ? selForRubySpace.anchorOffset : 0;
+                                            var isCaretHere = (curSelNode === firstChild && curSelOff <= leadingSpaces.length);
+
+                                            firstChild.nodeValue = val.substring(leadingSpaces.length);
+                                            var prev = rb.previousSibling;
+                                            var spaceNode;
+                                            if (prev && prev.nodeType === 3) {
+                                                prev.nodeValue = (prev.nodeValue || '') + leadingSpaces;
+                                                spaceNode = prev;
+                                            } else {
+                                                spaceNode = document.createTextNode(leadingSpaces);
+                                                rb.parentNode.insertBefore(spaceNode, rb);
+                                            }
+                                            if (isCaretHere) {
+                                                caretWasInMovedSpace = true;
+                                                movedSpaceNode = spaceNode;
+                                            }
+                                        }
+                                    }
+                                });
+                                if (caretWasInMovedSpace && movedSpaceNode && selForRubySpace) {
+                                    var fixRange = document.createRange();
+                                    fixRange.setStart(movedSpaceNode, movedSpaceNode.nodeValue.length);
+                                    fixRange.collapse(true);
+                                    selForRubySpace.removeAllRanges();
+                                    selForRubySpace.addRange(fixRange);
+                                    window.lastCaretRange = fixRange.cloneRange();
+                                    window.savedRange = fixRange.cloneRange();
+                                }
+
                                 // 親文字（漢字部分）が消去されて空になった孤立 ruby タグをクリーンアップ
                                 var rubies = editor.querySelectorAll('ruby');
                                 rubies.forEach(function(rb) {
@@ -494,8 +589,9 @@ fun VerticalEditor(
                                         if (isAtLineStart) {
                                             e.preventDefault();
                                             var spaces = getIndentSpaces(width);
-                                            document.execCommand('insertText', false, spaces);
+                                            window.insertSpacesOutsideRubyIfNeeded(spaces);
                                             AndroidBridge.onTextChanged(editor.innerHTML);
+                                            if (window.saveHistory) window.saveHistory();
                                         }
                                     }
                                 } else if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
@@ -722,15 +818,21 @@ fun VerticalEditor(
 
                                         // ルビタグの内部にカーソルがある場合、ルビ要素そのものを基準にする
                                         var effectiveStart = startNode;
-                                        if (effectiveStart.parentElement && effectiveStart.parentElement.nodeName === 'RUBY') {
-                                            effectiveStart = effectiveStart.parentElement;
+                                        var startElForRuby = (startNode.nodeType === 3) ? startNode.parentElement : startNode;
+                                        var directRuby = startElForRuby ? startElForRuby.closest('ruby') : null;
+                                        if (directRuby && editor.contains(directRuby)) {
+                                            effectiveStart = directRuby;
                                         }
 
                                         var childList = Array.prototype.slice.call(editor.childNodes);
                                         for (var ci = 0; ci < childList.length; ci++) {
                                             var child = childList[ci];
                                             if (!reachedCaret) {
-                                                if (child === effectiveStart || (child.contains && child.contains(effectiveStart))) {
+                                                if (startNode === editor && ci === startOff) {
+                                                    // エディタ直下の要素境界にカーソルがある場合、この要素以降を2行目へ送る
+                                                    reachedCaret = true;
+                                                    nodesAfter.push(child);
+                                                } else if (child === effectiveStart || (child.contains && child.contains(effectiveStart))) {
                                                     reachedCaret = true;
                                                     if (child === startNode && startNode.nodeType === 3) {
                                                         // テキストノードの途中にカーソルがある場合は前後に2分割
@@ -741,8 +843,11 @@ fun VerticalEditor(
                                                         } else {
                                                             nodesBefore.push(startNode);
                                                         }
+                                                    } else if (directRuby && isCaretAtStartOfElement(child, startNode, startOff)) {
+                                                        // ルビの先頭（親文字の0文字目）にカーソルがある場合はルビごと2行目へ送る
+                                                        nodesAfter.push(child);
                                                     } else {
-                                                        // ルビ要素または末尾の場合、その要素全体を1行目に格納
+                                                        // ルビの途中または末尾の場合、その要素全体を1行目に格納
                                                         nodesBefore.push(child);
                                                     }
                                                 } else {
@@ -801,6 +906,7 @@ fun VerticalEditor(
 
                                         AndroidBridge.onTextChanged(editor.innerHTML);
                                         window.checkAndReportFormatState();
+                                        if (window.saveHistory) window.saveHistory();
                                         return;
                                     }
 
@@ -845,6 +951,7 @@ fun VerticalEditor(
                                         curLine.innerHTML = '<br>';
                                         AndroidBridge.onTextChanged(editor.innerHTML);
                                         window.checkAndReportFormatState();
+                                        if (window.saveHistory) window.saveHistory();
                                         return;
                                     }
 
@@ -886,13 +993,17 @@ fun VerticalEditor(
                                     var topSplitChild = null; // curLine の直下で分割の起点となる子要素
 
                                     if (insideRuby && curLine.contains(insideRuby)) {
-                                        // ルビの内部で改行された場合は、ルビ要素をバラバラにせず、
-                                        // ルビ全体を現在の行に残し、ルビの直後以降を次の行へ移動する
                                         var cur = insideRuby;
                                         while (cur.parentElement && cur.parentElement !== curLine) {
                                             cur = cur.parentElement;
                                         }
-                                        topSplitChild = cur.nextSibling;
+                                        if (isCaretAtStartOfElement(cur, startNode, startOff)) {
+                                            // ルビ（またはルビを含む要素）の先頭にカーソルがある場合は、ルビごと次の行へ移動する
+                                            topSplitChild = cur;
+                                        } else {
+                                            // ルビの途中または末尾にカーソルがある場合は、ルビ要素を壊さず現在の行に残し、直後以降を次の行へ移動する
+                                            topSplitChild = cur.nextSibling;
+                                        }
                                     } else if (startNode.nodeType === 3) {
                                         // 通常のテキストノード内で改行された場合: splitText で安全に2分割
                                         var afterTextNode = startNode.splitText(startOff);
@@ -1016,8 +1127,9 @@ fun VerticalEditor(
                                     if (isAtLineStart) {
                                         e.preventDefault();
                                         var spaces = getIndentSpaces(width);
-                                        document.execCommand('insertText', false, spaces);
+                                        window.insertSpacesOutsideRubyIfNeeded(spaces);
                                         AndroidBridge.onTextChanged(editor.innerHTML);
+                                        if (window.saveHistory) window.saveHistory();
                                     }
                                 } else if (e.key === 'Tab') {
                                     e.preventDefault();
@@ -1030,9 +1142,10 @@ fun VerticalEditor(
                                     } else {
                                         // Tab: 字下げ（全角スペースをtabWidth文字挿入）
                                         var spaces = "　".repeat(tabWidth);
-                                        document.execCommand('insertText', false, spaces);
+                                        window.insertSpacesOutsideRubyIfNeeded(spaces);
                                     }
                                     AndroidBridge.onTextChanged(editor.innerHTML);
+                                    if (window.saveHistory) window.saveHistory();
                                 } else if (e.key === 'Backspace' && sel.isCollapsed && width > 0) {
                                     // Backspace: カーソル直前が全角スペースの場合、まとめてインデント幅分削除可能か判定
                                     var node = sel.anchorNode;
@@ -1792,8 +1905,12 @@ fun VerticalEditor(
                         var spaces = "　".repeat(width);
 
                         if (isIndent) {
-                            // 字下げ: カーソル位置または選択範囲に全角スペースを挿入
-                            document.execCommand('insertText', false, spaces);
+                            // 字下げ: カーソル位置または選択範囲に全角スペースを挿入（ルビ先頭の場合は外側へ挿入）
+                            if (window.insertSpacesOutsideRubyIfNeeded) {
+                                window.insertSpacesOutsideRubyIfNeeded(spaces);
+                            } else {
+                                document.execCommand('insertText', false, spaces);
+                            }
                         } else {
                             // 字上げ: カーソルの直前にある全角スペースを削除
                             for (var i = 0; i < width; i++) {

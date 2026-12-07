@@ -752,3 +752,17 @@
 - **対策 (How):**
   1. `NoteListScreen.kt` の検索バー外枠 `Box` に `contentAlignment = Alignment.Center`、内側 `Surface` に `.widthIn(max = 520.dp).fillMaxWidth()` を適用し、スマホ幅は従来通り維持しつつPC大画面では中央に収まるよう修正。
   2. 全ボトムシート（スタイル・ルビ・ツール・About）で `rememberModalBottomSheetState(skipPartiallyExpanded = true)` を統一適用し、最初から全展開して最下部までスムーズにスクロールできるように修正。あわせて全シートの最大幅（`560.dp`）・中央揃え・`navigationBarsPadding()` を統一し、`Large_Desktop(AVD)` および `Pixel 9a` の両方で動作確認を完了。
+
+---
+
+## Bug 057: ルビ先頭での改行時にルビが1行目に取り残される不具合、およびルビ先頭へのインデント追加でふりがながズレる不具合
+- **現象 (What):**
+  1. 行頭の文字にふりがな（`<ruby>`）を振った状態で、その先頭にカーソルを置いてリターン（Enter）をタップすると、1行目にルビ付き文字だけ取り残され、2文字目以降から2行目へ改行されてしまう（`<div><ruby>親譲<rt>おやゆず</rt></ruby></div><div>りの...</div>`）。
+  2. ふりがなを振った文字の先頭に、あとからスペース／Tab／字下げでインデントを追加すると、空白が `<ruby>` の内部へ入り込み（`<ruby>　　親譲<rt>おやゆず</rt></ruby>`）、空白を含めた文字全体にふりがなが割り振られて本文とふりがながズレる。
+- **原因 (Why):**
+  1. `VerticalEditor.kt` の `performEnterSplit()` において、カーソルが `<ruby>` 内部にある場合（親文字の 0文字目＝先頭位置を含む）、無条件でルビを1行目へ残して後続ノード（`cur.nextSibling`）から2行目へ送る処理になっていたため。
+  2. スペース入力（`beforeinput` / `keydown`）・`Tab`・字下げボタン（`indentRequest`）やスマホIMEの直接入力が、`<ruby>` の内側（0文字目）にカーソルがある状態でそのまま空白を挿入していたため。
+- **対策 (How):**
+  1. カーソルが指定要素の先頭（0文字目）にあるか判定する共通関数 `isCaretAtStartOfElement(containerEl, node, offset)` を導入し、`performEnterSplit()` のむき出しテキスト直下ルート・通常行ブロックルートの両方で、ルビ先頭での改行時はルビ要素ごと2行目へ送るよう修正。
+  2. ルビ先頭へのスペース・字下げ入力を `<ruby>` の外側（直前）へ挿入する `window.insertSpacesOutsideRubyIfNeeded(spaces)` を導入し、`beforeinput` / `keydown` / `Tab` / `indentRequest` を統一。
+  3. さらに `input` イベントで `<ruby>` の親文字先頭に混入した空白（`/^[ 　]+/`）を自動的に `<ruby>` の外側（直前）へ移動・正規化する防御処理を追加し、IME直接入力でもふりがなズレが発生しないよう解消。
