@@ -580,6 +580,9 @@ fun VerticalEditor(
 
                             // スマホのIME（ソフトウェアキーボード）でのスペース入力および改行を捕捉
                             editor.addEventListener('beforeinput', function(e) {
+                                if (e && e.inputType && e.inputType.indexOf('insert') === 0) {
+                                    window.isTypingInput = true;
+                                }
                                 var width = (window.indentWidth !== undefined) ? window.indentWidth : 0;
                                 if (width > 0 && (e.data === ' ' || e.data === '　')) {
                                     var sel = window.getSelection();
@@ -588,6 +591,7 @@ fun VerticalEditor(
                                         var isAtLineStart = isCaretAtLineStart(range.startContainer, range.startOffset);
                                         if (isAtLineStart) {
                                             e.preventDefault();
+                                            window.isTypingInput = false;
                                             var spaces = getIndentSpaces(width);
                                             window.insertSpacesOutsideRubyIfNeeded(spaces);
                                             AndroidBridge.onTextChanged(editor.innerHTML);
@@ -597,6 +601,7 @@ fun VerticalEditor(
                                 } else if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
                                     // スマホキーボードの改行キー（↩）押下時
                                     e.preventDefault();
+                                    window.isTypingInput = false;
                                     performEnterSplit();
                                 }
                             });
@@ -622,12 +627,87 @@ fun VerticalEditor(
                             window.lastSelectionRange = null;
                             window.ignoreSelectionChange = false;
                             window.isFormatting = false;
+                            window.pendingTypingStyle = null;
+                            window.isComposing = false;
+                            window.isTypingInput = false;
+                            window.lastComposingData = '';
+
+                            // キャレット位置（範囲選択なし）で事前指定されたサイズ・書体・色を、直後に入力確定した文字へ標準DOM(<span>)で適用する関数
+                            window.applyPendingTypingStyle = function(insertedText) {
+                                var ps = window.pendingTypingStyle;
+                                if (!ps || !insertedText || insertedText.length === 0) return false;
+                                var sel = window.getSelection();
+                                if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return false;
+
+                                var range = sel.getRangeAt(0);
+                                var node = range.startContainer;
+                                var off = range.startOffset;
+                                if (node.nodeType === 1 && off > 0 && node.childNodes[off - 1] && node.childNodes[off - 1].nodeType === 3) {
+                                    node = node.childNodes[off - 1];
+                                    off = (node.nodeValue || '').length;
+                                }
+                                if (!node || node.nodeType !== 3 || !editor.contains(node) || off <= 0) return false;
+
+                                // 変換キャンセル等で実際には文字が増えていない場合は誤適用を防ぐ
+                                if (node === ps.anchorContainer && off <= ps.anchorOffset) return false;
+
+                                var len = insertedText.length;
+                                var startOff = Math.max(0, off - len);
+                                var val = node.nodeValue || '';
+                                if (val.substring(startOff, off) !== insertedText) return false;
+
+                                // 入力された区間 [startOff, off] のみを splitText で切り出して <span> で包む
+                                if (off < val.length) {
+                                    node.splitText(off);
+                                }
+                                var targetNode = (startOff > 0) ? node.splitText(startOff) : node;
+
+                                var span = document.createElement('span');
+                                if (ps.fontSize) span.style.fontSize = ps.fontSize;
+                                if (ps.fontFamily) span.style.fontFamily = ps.fontFamily;
+                                if (ps.color === '__RESET__') {
+                                    var coloredAnc = targetNode.parentElement ? targetNode.parentElement.closest('[style*="color"], font[color]') : null;
+                                    if (coloredAnc && coloredAnc !== editor) {
+                                        span.style.color = window.getComputedStyle(editor).color;
+                                        span.setAttribute('data-color-reset', 'true');
+                                    }
+                                } else if (ps.color) {
+                                    span.style.color = ps.color;
+                                }
+
+                                targetNode.parentNode.insertBefore(span, targetNode);
+                                span.appendChild(targetNode);
+
+                                // キャレットを <span> の末尾内側へ移動し、続く入力も同じスタイルを引き継げるようにする
+                                var newRange = document.createRange();
+                                newRange.setStart(targetNode, targetNode.nodeValue.length);
+                                newRange.collapse(true);
+                                sel.removeAllRanges();
+                                sel.addRange(newRange);
+                                window.lastCaretRange = newRange.cloneRange();
+                                window.savedRange = newRange.cloneRange();
+                                window.pendingTypingStyle = null;
+
+                                AndroidBridge.onTextChanged(editor.innerHTML);
+                                window.checkAndReportFormatState && window.checkAndReportFormatState(true);
+                                if (window.saveHistory) window.saveHistory();
+                                return true;
+                            };
 
                             window.checkAndReportFormatState = function(force) {
                                 if (!force && (window.ignoreSelectionChange || window.isFormatting)) return;
                                 var sel = window.getSelection();
                                 var range = (sel && sel.rangeCount > 0) ? sel.getRangeAt(0) : (window.savedRange || window.lastCaretRange);
                                 if (!range) return;
+
+                                // ユーザーが別の位置へキャレットを移動した（または範囲選択した）場合のみ事前指定スタイルを解除
+                                if (!force && window.pendingTypingStyle && !window.isComposing && !window.isTypingInput && sel && sel.rangeCount > 0) {
+                                    var curR = sel.getRangeAt(0);
+                                    var psCheck = window.pendingTypingStyle;
+                                    if (!curR.collapsed || curR.startContainer !== psCheck.anchorContainer || curR.startOffset !== psCheck.anchorOffset) {
+                                        window.pendingTypingStyle = null;
+                                    }
+                                }
 
                                 var node = range.startContainer;
                                 // 範囲選択の開始点が手前テキストノードのちょうど末尾にある場合、実際の選択先（endContainer側）を基準にする
@@ -689,12 +769,11 @@ fun VerticalEditor(
                                     var comp = window.getComputedStyle(el);
                                     var family = (comp.fontFamily && (comp.fontFamily.toLowerCase().indexOf('sans-serif') !== -1 || comp.fontFamily.indexOf('Noto Sans') !== -1)) ? 'sans-serif' : 'serif';
                                     var size = parseInt(comp.fontSize, 10) || 20;
-                                    AndroidBridge.onSelectionStyle(family, size);
 
                                     // 文字色判定: 親要素に明示的な color 指定があるかチェック
                                     var colorEl = el.closest('[style*="color"], font[color]');
                                     var detectedHex = null;
-                                    if (colorEl && colorEl !== editor) {
+                                    if (colorEl && colorEl !== editor && colorEl.getAttribute('data-color-reset') !== 'true') {
                                         var rawCol = colorEl.style.color || (colorEl.tagName.toLowerCase() === 'font' ? colorEl.getAttribute('color') : null);
                                         if (rawCol) {
                                             var match = rawCol.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/i);
@@ -708,12 +787,46 @@ fun VerticalEditor(
                                             }
                                         }
                                     }
+
+                                    // 入力前の予約スタイルが設定されている場合は、ボトムシート表示にもその設定値を優先反映する
+                                    if (range.collapsed && window.pendingTypingStyle) {
+                                        var psReport = window.pendingTypingStyle;
+                                        if (psReport.fontFamilyKey) family = psReport.fontFamilyKey;
+                                        if (psReport.fontSizeNum) size = psReport.fontSizeNum;
+                                        if (psReport.color === '__RESET__') {
+                                            detectedHex = null;
+                                        } else if (psReport.color) {
+                                            detectedHex = psReport.color.toUpperCase();
+                                        }
+                                    }
+
+                                    AndroidBridge.onSelectionStyle(family, size);
                                     AndroidBridge.onSelectionColor(detectedHex);
                                 }
                             };
 
                             document.addEventListener('selectionchange', function() {
                                 window.checkAndReportFormatState();
+                            });
+
+                            // 日本語IME変換中はDOMを触らず、確定（compositionend）の瞬間に予約スタイルを適用
+                            editor.addEventListener('compositionstart', function() {
+                                window.isComposing = true;
+                                window.lastComposingData = '';
+                            });
+
+                            editor.addEventListener('compositionupdate', function(e) {
+                                window.lastComposingData = (e && typeof e.data === 'string') ? e.data : '';
+                            });
+
+                            editor.addEventListener('compositionend', function(e) {
+                                window.isComposing = false;
+                                var committedData = (e && typeof e.data === 'string' && e.data.length > 0) ? e.data : (window.lastComposingData || '');
+                                window.lastComposingData = '';
+                                window.isTypingInput = false;
+                                if (window.pendingTypingStyle && committedData.length > 0) {
+                                    window.applyPendingTypingStyle(committedData);
+                                }
                             });
 
                             // 文字の入力・削除（Backspace等）の直後にも即座に箇条書きや装飾状態を再判定
@@ -746,6 +859,17 @@ fun VerticalEditor(
                                                     AndroidBridge.onTextChanged(editor.innerHTML);
                                                 }
                                             }
+                                        }
+                                    }
+                                }
+                                // IME変換を伴わない直接入力（英数字・記号・直接確定）時に予約スタイルを適用
+                                var isComp = !!(e && e.isComposing) || window.isComposing;
+                                if (!isComp) {
+                                    window.isTypingInput = false;
+                                    if (window.pendingTypingStyle && e && typeof e.data === 'string' && e.data.length > 0) {
+                                        var it = e.inputType || '';
+                                        if (it === 'insertText' || it === 'insertFromComposition' || it === 'insertReplacementText' || it === '') {
+                                            window.applyPendingTypingStyle(e.data);
                                         }
                                     }
                                 }
@@ -793,9 +917,10 @@ fun VerticalEditor(
                                     var width = (window.indentWidth !== undefined) ? window.indentWidth : 0;
                                     var range = sel.getRangeAt(0);
 
-                                    // 改行時は過去のテキスト選択を完全にリセット
+                                    // 改行時は過去のテキスト選択・入力前予約スタイルをリセット
                                     window.frozenSelection = null;
                                     window.lastSelectionRange = null;
+                                    window.pendingTypingStyle = null;
 
                                     // 選択範囲がある状態でEnterを押した場合は先に選択文字を削除
                                     if (!range.collapsed) {
@@ -1359,43 +1484,112 @@ fun VerticalEditor(
                             window.savedRange = targetRange.cloneRange();
                             window.frozenSelection = targetRange.cloneRange();
                             window.lastSelectionRange = targetRange.cloneRange();
+                            window.pendingTypingStyle = null;
                             window.isFormatting = false;
                             window.ignoreSelectionChange = false;
                             window.checkAndReportFormatState && window.checkAndReportFormatState(true);
+                            if (window.saveHistory) window.saveHistory();
                         } else {
-                            // 範囲選択がない場合（キャレットのみ、またはエディタが空の場合）
-                            // 過去の文章は変更せず、キャレット位置から新しく入力する文字にのみスタイルを適用
+                            // 範囲選択がない場合（1点キャレット、またはエディタが空の場合）
+                            // 非推奨の execCommand('fontSize', '7') は使用せず、空行は行要素の style を直接更新し、
+                            // すでに文字がある行は次に入力される文字へ標準DOM(<span>)で適用する
                             var ed = document.getElementById('editor');
                             if (ed) {
+                                var curSelForCaret = window.getSelection();
+                                var savedCaret = (curSelForCaret && curSelForCaret.rangeCount > 0 && ed.contains(curSelForCaret.getRangeAt(0).startContainer))
+                                    ? curSelForCaret.getRangeAt(0).cloneRange()
+                                    : (window.savedRange || window.lastCaretRange);
                                 ed.focus();
-                                var isEditorEmpty = (ed.textContent || '').trim().length === 0;
-                                if (isEditorEmpty) {
-                                    ${if (applyFamily) "ed.style.fontFamily = \"$targetFamilyCss\";" else ""}
-                                    ${if (applySize) "ed.style.fontSize = '${targetSize}px';" else ""}
-                                } else {
-                                    ${if (applyColor) """
-                                    if ('$targetColor'.length > 0) {
-                                        document.execCommand('foreColor', false, '$targetColor');
+                                if (savedCaret && ed.contains(savedCaret.startContainer)) {
+                                    var restoreSel = window.getSelection();
+                                    restoreSel.removeAllRanges();
+                                    restoreSel.addRange(savedCaret);
+                                }
+                                var activeSel = window.getSelection();
+                                var caretRange = (activeSel && activeSel.rangeCount > 0 && ed.contains(activeSel.getRangeAt(0).startContainer))
+                                    ? activeSel.getRangeAt(0)
+                                    : savedCaret;
+
+                                // 現在の行ブロック要素（div / p / h1〜h4）を特定
+                                var curLine = null;
+                                if (caretRange) {
+                                    var cNode = caretRange.startContainer;
+                                    if (cNode === ed) {
+                                        var cIdx = Math.min(caretRange.startOffset, ed.childNodes.length - 1);
+                                        curLine = (cIdx >= 0) ? ed.childNodes[cIdx] : null;
+                                    } else {
+                                        curLine = cNode;
+                                        while (curLine && curLine.parentElement !== ed && curLine.parentElement) {
+                                            curLine = curLine.parentElement;
+                                        }
                                     }
+                                    if (curLine && curLine.nodeType !== 1) {
+                                        curLine = null;
+                                    }
+                                }
+                                var lineTag = (curLine && curLine.tagName) ? curLine.tagName.toUpperCase() : '';
+                                var isLineBlock = (lineTag === 'DIV' || lineTag === 'P' || lineTag === 'H1' || lineTag === 'H2' || lineTag === 'H3' || lineTag === 'H4');
+
+                                var isEditorEmpty = (ed.textContent || '').replace(/[\u200B 　]/g, '').length === 0;
+                                var linePlain = isLineBlock ? (curLine.textContent || '').replace(/[\u200B 　]/g, '') : '';
+                                var isLineEmpty = isLineBlock && (linePlain.length === 0 || linePlain === '・');
+
+                                if (isEditorEmpty || isLineEmpty) {
+                                    if (isEditorEmpty) {
+                                        ${if (applyFamily) "ed.style.fontFamily = \"$targetFamilyCss\";" else ""}
+                                        ${if (applySize) "ed.style.fontSize = '${targetSize}px';" else ""}
+                                    }
+                                    if (isLineBlock) {
+                                        ${if (applyFamily) """
+                                        curLine.style.fontFamily = "$targetFamilyCss";
+                                        curLine.querySelectorAll('font, span').forEach(function(el) { el.style.fontFamily = ''; el.removeAttribute('face'); });
+                                        """ else ""}
+                                        ${if (applySize) """
+                                        curLine.style.fontSize = '${targetSize}px';
+                                        curLine.querySelectorAll('font, span').forEach(function(el) { el.style.fontSize = ''; el.removeAttribute('size'); });
+                                        """ else ""}
+                                        ${if (applyColor) """
+                                        curLine.style.color = ('$targetColor'.length > 0) ? '$targetColor' : '';
+                                        curLine.querySelectorAll('font, span').forEach(function(el) { el.style.color = ''; el.removeAttribute('color'); });
+                                        """ else ""}
+                                    }
+                                    if (isEditorEmpty && !isLineBlock) {
+                                        ${if (applyColor) """
+                                        var psEmpty = window.pendingTypingStyle || {};
+                                        psEmpty.color = ('$targetColor'.length > 0) ? '$targetColor' : '__RESET__';
+                                        if (caretRange) {
+                                            psEmpty.anchorContainer = caretRange.startContainer;
+                                            psEmpty.anchorOffset = caretRange.startOffset;
+                                        }
+                                        window.pendingTypingStyle = psEmpty;
+                                        """ else "window.pendingTypingStyle = null;"}
+                                    } else {
+                                        window.pendingTypingStyle = null;
+                                    }
+                                } else {
+                                    // すでに本文がある行の途中・末尾で変更された場合は、次に入力される文字用の予約スタイルとして保持
+                                    var ps = window.pendingTypingStyle || {};
+                                    ${if (applyFamily) "ps.fontFamily = \"$targetFamilyCss\"; ps.fontFamilyKey = \"${if ((fontApplyRequest.fontFamily ?: fontFamily) == EditorFontFamily.SERIF) "serif" else "sans-serif"}\";" else ""}
+                                    ${if (applySize) "ps.fontSize = '${targetSize}px'; ps.fontSizeNum = $targetSize;" else ""}
+                                    ${if (applyColor) """
+                                    ps.color = ('$targetColor'.length > 0) ? '$targetColor' : '__RESET__';
                                     """ else ""}
-                                    ${if (applyFamily) """
-                                    document.execCommand('fontName', false, '__CUSTOM_FONT_FAMILY__');
-                                    var fList = ed.querySelectorAll('font[face="__CUSTOM_FONT_FAMILY__"]');
-                                    fList.forEach(function(el) {
-                                        el.removeAttribute('face');
-                                        el.style.fontFamily = "$targetFamilyCss";
-                                    });
-                                    """ else ""}
-                                    ${if (applySize) """
-                                    document.execCommand('fontSize', false, '7');
-                                    var sList = ed.querySelectorAll('font[size="7"], [style*="xxx-large"]');
-                                    sList.forEach(function(el) {
-                                        el.removeAttribute('size');
-                                        el.style.fontSize = '${targetSize}px';
-                                    });
-                                    """ else ""}
+                                    if (caretRange) {
+                                        ps.anchorContainer = caretRange.startContainer;
+                                        ps.anchorOffset = caretRange.startOffset;
+                                    }
+                                    window.pendingTypingStyle = ps;
+                                }
+
+                                if (caretRange && ed.contains(caretRange.startContainer)) {
+                                    window.lastCaretRange = caretRange.cloneRange();
+                                    window.savedRange = caretRange.cloneRange();
                                 }
                                 AndroidBridge.onTextChanged(ed.innerHTML);
+                                window.isFormatting = false;
+                                window.ignoreSelectionChange = false;
+                                window.checkAndReportFormatState && window.checkAndReportFormatState(true);
+                                if (window.saveHistory) window.saveHistory();
                             }
                         }
                     })();
@@ -1718,29 +1912,50 @@ fun VerticalEditor(
                                             n = walker.nextNode();
                                         }
                                     } else {
-                                        // 箇条書き付与: 行の先頭にキャレットを置き、insertText で中点を挿入
+                                        // 箇条書き付与: 行頭インデント等で入った先頭の空白を除去してから、標準DOMで中点「・」を先頭に挿入
                                         lineBlock.classList.add('bullet-line');
-                                        var startR = document.createRange();
-                                        if (lineBlock.firstChild) {
-                                            startR.setStart(lineBlock.firstChild, 0);
-                                        } else {
-                                            startR.selectNodeContents(lineBlock);
+                                        var spaceWalker = document.createTreeWalker(lineBlock, NodeFilter.SHOW_TEXT, null, false);
+                                        var sn = spaceWalker.nextNode();
+                                        while (sn) {
+                                            if (sn.parentElement && sn.parentElement.closest('rt')) {
+                                                sn = spaceWalker.nextNode();
+                                                continue;
+                                            }
+                                            var sVal = sn.nodeValue || '';
+                                            var trimmed = sVal.replace(/^[ 　]+/, '');
+                                            sn.nodeValue = trimmed;
+                                            if (trimmed.replace(/\u200B/g, '').length > 0) {
+                                                break;
+                                            }
+                                            sn = spaceWalker.nextNode();
                                         }
-                                        startR.collapse(true);
-                                        sel.removeAllRanges();
-                                        sel.addRange(startR);
-                                        document.execCommand('insertText', false, '・');
+                                        // 本文が空になった場合はダミーの <br> を除去してから中点を挿入（<br>の後ろにカーソルが落ちるのを防ぐ）
+                                        if ((lineBlock.textContent || '').replace(/\u200B/g, '').length === 0) {
+                                            var brs = lineBlock.querySelectorAll('br');
+                                            brs.forEach(function(b) { b.remove(); });
+                                        }
+                                        if (lineBlock.firstChild && lineBlock.firstChild.nodeType === 3) {
+                                            lineBlock.firstChild.nodeValue = '・' + (lineBlock.firstChild.nodeValue || '');
+                                        } else {
+                                            lineBlock.insertBefore(document.createTextNode('・'), lineBlock.firstChild);
+                                        }
                                     }
 
                                     // キャレットを行末（テキストの直後）に配置
                                     var newRange = document.createRange();
-                                    newRange.selectNodeContents(lineBlock);
-                                    newRange.collapse(false);
+                                    if (lineBlock.lastChild && lineBlock.lastChild.nodeType === 3) {
+                                        newRange.setStart(lineBlock.lastChild, (lineBlock.lastChild.nodeValue || '').length);
+                                        newRange.collapse(true);
+                                    } else {
+                                        newRange.selectNodeContents(lineBlock);
+                                        newRange.collapse(false);
+                                    }
                                     sel.removeAllRanges();
                                     sel.addRange(newRange);
                                     window.lastCaretRange = newRange.cloneRange();
                                     window.frozenSelection = null;
                                     window.lastSelectionRange = null;
+                                    window.pendingTypingStyle = null;
                                     window.savedRange = newRange.cloneRange();
                                 }
 
