@@ -61,7 +61,8 @@ fun RubyManagementBottomSheet(
     onTabChanged: (isListTab: Boolean) -> Unit = {}, // 一覧タブが開いているかどうかの通知
     onDismissRequest: () -> Unit // ボトムシートを閉じるコールバック
 ) {
-    val sheetState = rememberModalBottomSheetState()
+    // PC・横長画面でも途中停止せず最初から全展開し、下まで確実にスクロールできるようにする
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // 現在選択されているタブ（0: ルビ付与, 1: ルビ一覧）を記憶
     var selectedTabIndex by remember { mutableIntStateOf(0) }

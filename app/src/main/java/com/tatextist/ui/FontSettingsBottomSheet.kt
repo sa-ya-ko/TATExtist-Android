@@ -80,7 +80,8 @@ fun StyleSettingsBottomSheet(
     onDismissRequest: () -> Unit
 ) {
 
-    val sheetState = rememberModalBottomSheetState()
+    // PC・横長画面でも途中停止せず最初から全展開し、下まで確実にスクロールできるようにする
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -92,6 +93,7 @@ fun StyleSettingsBottomSheet(
             modifier = Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
+                .align(Alignment.CenterHorizontally)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .navigationBarsPadding()

@@ -739,3 +739,16 @@
   - 印刷用CSSの生成ロジックを `PrintHelper.buildPrintCss(...)` へ共通化し、`VerticalEditor.kt` の初回HTML・動的更新JSの両方から参照するよう統一。
   - 本文段落（`#editor > div, #editor > p`）は `break-inside: auto; orphans: 1; widows: 1;` としてページ左端まで1列単位で自然に埋めて次ページへ続くように修正。
   - 見出し（`#editor > h1〜h4`）は `break-inside: avoid; break-after: avoid;`、ルビ（`#editor ruby`）は `break-inside: avoid;` のみ残して保護し、非推奨の `page-break-inside` を削除。単体テスト（`PrintHelperTest`）および実機PDF出力で解消を確認。
+
+---
+
+## Bug 056: PC大画面でのメモ検索バー間延び、およびボトムシートが途中までしか表示・スクロールできない不具合
+- **現象 (What):**
+  1. PC・デスクトップ画面（`Large_Desktop(AVD)`）でメモ一覧を開くと、上部の検索バーが画面の端から端まで無制限に引き伸ばされて間延びする。
+  2. PC画面でスタイル設定・ルビ設定・ツール等の `ModalBottomSheet` を開くと、画面半分の高さで止まってしまい、マウス操作で最下部までスクロールできず下の項目が見切れる。
+- **原因 (Why):**
+  1. `NoteListScreen.kt` の検索バー `Surface` に `.fillMaxWidth()` のみが指定されており、最大幅（`widthIn(max = ...)`）と中央揃えが設定されていなかった。
+  2. `FontSettingsBottomSheet.kt`・`RubyManagementBottomSheet.kt`・`EditorScreen.kt`（ツール）の `rememberModalBottomSheetState()` で `skipPartiallyExpanded` が未指定（デフォルト `false`）になっていたため、シートが `PartiallyExpanded`（途中状態）で止まり、内部の `verticalScroll` へスクロールイベントが渡る前にシート展開処理に吸われていた。また `AboutBottomSheet.kt` に最大幅 `560.dp` と `navigationBarsPadding()` が不足していた。
+- **対策 (How):**
+  1. `NoteListScreen.kt` の検索バー外枠 `Box` に `contentAlignment = Alignment.Center`、内側 `Surface` に `.widthIn(max = 520.dp).fillMaxWidth()` を適用し、スマホ幅は従来通り維持しつつPC大画面では中央に収まるよう修正。
+  2. 全ボトムシート（スタイル・ルビ・ツール・About）で `rememberModalBottomSheetState(skipPartiallyExpanded = true)` を統一適用し、最初から全展開して最下部までスムーズにスクロールできるように修正。あわせて全シートの最大幅（`560.dp`）・中央揃え・`navigationBarsPadding()` を統一し、`Large_Desktop(AVD)` および `Pixel 9a` の両方で動作確認を完了。

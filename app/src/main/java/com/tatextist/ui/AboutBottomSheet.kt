@@ -55,9 +55,12 @@ fun AboutBottomSheet(
     ) {
         LazyColumn(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
+                .align(Alignment.CenterHorizontally)
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp),
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // アプリヘッダー（アイコン・アプリ名・バージョン・説明文）

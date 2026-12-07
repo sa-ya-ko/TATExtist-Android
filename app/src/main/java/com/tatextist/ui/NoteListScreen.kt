@@ -86,18 +86,20 @@ fun NoteListScreen(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            // Google Keep スタイルのフローティング検索バー
+            // Google Keep スタイルのフローティング検索バー（PC大画面での間延び防止のため最大幅を制限）
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
                 androidx.compose.material3.Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     tonalElevation = 2.dp,
                     modifier = Modifier
+                        .widthIn(max = 520.dp)
                         .fillMaxWidth()
                         .height(54.dp)
                 ) {

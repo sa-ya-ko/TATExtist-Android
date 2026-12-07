@@ -498,8 +498,11 @@ fun EditorScreen(
 
     // ツールボトムシート（M3 Expressive 準拠）
     if (showToolsBottomSheet) {
+        // PC・横長画面でも途中停止せず最初から全展開し、下まで確実にスクロールできるようにする
+        val toolsSheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showToolsBottomSheet = false },
+            sheetState = toolsSheetState,
             shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = MaterialTheme.colorScheme.surface
         ) {
