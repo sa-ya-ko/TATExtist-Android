@@ -630,9 +630,13 @@ fun VerticalEditor(
                                 if (!range) return;
 
                                 var node = range.startContainer;
+                                // 範囲選択の開始点が手前テキストノードのちょうど末尾にある場合、実際の選択先（endContainer側）を基準にする
+                                if (!range.collapsed && node.nodeType === 3 && range.startOffset === node.length && range.endContainer) {
+                                    node = range.endContainer;
+                                }
                                 var el = (node.nodeType === 3) ? node.parentElement : node;
                                 if (node.nodeType === 1) {
-                                    var targetChild = (range.startOffset < node.childNodes.length) ? node.childNodes[range.startOffset] : node.firstChild;
+                                    var targetChild = (range.startOffset < node.childNodes.length) ? node.childNodes[range.startOffset] : node.lastChild;
                                     if (targetChild) {
                                         el = (targetChild.nodeType === 3) ? targetChild.parentElement : targetChild;
                                     }
@@ -644,9 +648,11 @@ fun VerticalEditor(
                                 var isBullet = false;
                                 if (el && editor.contains(el)) {
                                     var comp = window.getComputedStyle(el);
-                                    isBold = (comp.fontWeight === 'bold' || parseInt(comp.fontWeight, 10) >= 600) || !!el.closest('b, strong') || !!(el.querySelector && el.querySelector('b, strong'));
-                                    isItalic = (comp.fontStyle === 'italic') || !!el.closest('i, em') || !!(el.querySelector && el.querySelector('i, em'));
-                                    isUnderline = (comp.textDecorationLine && comp.textDecorationLine.indexOf('underline') !== -1) || !!el.closest('u') || !!(el.querySelector && el.querySelector('u'));
+                                    // 範囲選択時のみ、実際に選択された部分（cloneContents）の内部にある装飾タグを検索する（段落内の別箇所の誤爆を防ぐ）
+                                    var selectedFrag = (!range.collapsed) ? range.cloneContents() : null;
+                                    isBold = (comp.fontWeight === 'bold' || parseInt(comp.fontWeight, 10) >= 600) || !!el.closest('b, strong') || !!(selectedFrag && selectedFrag.querySelector('b, strong'));
+                                    isItalic = (comp.fontStyle === 'italic') || !!el.closest('i, em') || !!(selectedFrag && selectedFrag.querySelector('i, em'));
+                                    isUnderline = (comp.textDecorationLine && comp.textDecorationLine.indexOf('underline') !== -1) || !!el.closest('u') || !!(selectedFrag && selectedFrag.querySelector('u'));
 
                                     var curLine = null;
                                     if (el === editor) {
@@ -1836,18 +1842,22 @@ fun VerticalEditor(
                         if (checkSel.rangeCount > 0) {
                             var checkRange = checkSel.getRangeAt(0);
                             var checkNode = checkRange.startContainer;
+                            if (!checkRange.collapsed && checkNode.nodeType === 3 && checkRange.startOffset === checkNode.length && checkRange.endContainer) {
+                                checkNode = checkRange.endContainer;
+                            }
                             var checkEl = (checkNode.nodeType === 3) ? checkNode.parentElement : checkNode;
                             if (checkNode.nodeType === 1) {
-                                var targetChild = (checkRange.startOffset < checkNode.childNodes.length) ? checkNode.childNodes[checkRange.startOffset] : checkNode.firstChild;
+                                var targetChild = (checkRange.startOffset < checkNode.childNodes.length) ? checkNode.childNodes[checkRange.startOffset] : checkNode.lastChild;
                                 if (targetChild) {
                                     checkEl = (targetChild.nodeType === 3) ? targetChild.parentElement : targetChild;
                                 }
                             }
                             if (checkEl && editor.contains(checkEl)) {
                                 var comp = window.getComputedStyle(checkEl);
-                                isB = (comp.fontWeight === 'bold' || parseInt(comp.fontWeight, 10) >= 600) || !!checkEl.closest('b, strong') || !!(checkEl.querySelector && checkEl.querySelector('b, strong'));
-                                isI = (comp.fontStyle === 'italic') || !!checkEl.closest('i, em') || !!(checkEl.querySelector && checkEl.querySelector('i, em'));
-                                isU = (comp.textDecorationLine && comp.textDecorationLine.indexOf('underline') !== -1) || !!checkEl.closest('u') || !!(checkEl.querySelector && checkEl.querySelector('u'));
+                                var checkFrag = (!checkRange.collapsed) ? checkRange.cloneContents() : null;
+                                isB = (comp.fontWeight === 'bold' || parseInt(comp.fontWeight, 10) >= 600) || !!checkEl.closest('b, strong') || !!(checkFrag && checkFrag.querySelector('b, strong'));
+                                isI = (comp.fontStyle === 'italic') || !!checkEl.closest('i, em') || !!(checkFrag && checkFrag.querySelector('i, em'));
+                                isU = (comp.textDecorationLine && comp.textDecorationLine.indexOf('underline') !== -1) || !!checkEl.closest('u') || !!(checkFrag && checkFrag.querySelector('u'));
 
                                 var line = (checkEl === editor) ? null : checkEl;
                                 while (line && line.parentElement !== editor && line.parentElement) {
