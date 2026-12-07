@@ -219,59 +219,67 @@ fun NoteListScreen(
                 )
             }
         } else {
-            LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Adaptive(minSize = 160.dp),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 88.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalItemSpacing = 12.dp,
-                modifier = Modifier.fillMaxSize()
+            // PC大画面でメモ一覧が端から端まで広がりすぎないよう、中央に最大幅840dpのコンテナとして配置
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
             ) {
-                // ピン留めセクション
-                if (pinnedNotes.isNotEmpty()) {
-                    item(span = androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.FullLine) {
-                        Text(
-                            text = "ピン留め",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp, top = 4.dp)
-                        )
-                    }
-                    items(pinnedNotes, key = { it.id }) { note ->
-                        NoteCard(
-                            note = note,
-                            onClick = { onNoteClick(note.id) },
-                            onTogglePin = { onTogglePin(note.id) },
-                            onToggleArchive = { onToggleArchive(note.id) },
-                            onDelete = { noteToDelete = note }
-                        )
-                    }
-                }
-
-                // 通常セクション
-                if (otherNotes.isNotEmpty()) {
+                LazyVerticalStaggeredGrid(
+                    columns = StaggeredGridCells.Adaptive(minSize = 160.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = innerPadding.calculateTopPadding() + 8.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 88.dp
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalItemSpacing = 12.dp,
+                    modifier = Modifier
+                        .widthIn(max = 840.dp)
+                        .fillMaxSize()
+                ) {
+                    // ピン留めセクション
                     if (pinnedNotes.isNotEmpty()) {
                         item(span = androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.FullLine) {
                             Text(
-                                text = "その他",
+                                text = "ピン留め",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp, top = 12.dp)
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp, top = 4.dp)
+                            )
+                        }
+                        items(pinnedNotes, key = { it.id }) { note ->
+                            NoteCard(
+                                note = note,
+                                onClick = { onNoteClick(note.id) },
+                                onTogglePin = { onTogglePin(note.id) },
+                                onToggleArchive = { onToggleArchive(note.id) },
+                                onDelete = { noteToDelete = note }
                             )
                         }
                     }
-                    items(otherNotes, key = { it.id }) { note ->
-                        NoteCard(
-                            note = note,
-                            onClick = { onNoteClick(note.id) },
-                            onTogglePin = { onTogglePin(note.id) },
-                            onToggleArchive = { onToggleArchive(note.id) },
-                            onDelete = { noteToDelete = note }
-                        )
+
+                    // 通常セクション
+                    if (otherNotes.isNotEmpty()) {
+                        if (pinnedNotes.isNotEmpty()) {
+                            item(span = androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.FullLine) {
+                                Text(
+                                    text = "その他",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 4.dp, bottom = 4.dp, top = 12.dp)
+                                )
+                            }
+                        }
+                        items(otherNotes, key = { it.id }) { note ->
+                            NoteCard(
+                                note = note,
+                                onClick = { onNoteClick(note.id) },
+                                onTogglePin = { onTogglePin(note.id) },
+                                onToggleArchive = { onToggleArchive(note.id) },
+                                onDelete = { noteToDelete = note }
+                            )
+                        }
                     }
                 }
             }
