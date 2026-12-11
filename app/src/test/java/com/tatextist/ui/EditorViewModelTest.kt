@@ -126,18 +126,60 @@ class EditorViewModelTest {
             assertEquals(0, initial.characterCountWithoutSpaces)
             assertEquals(1, initial.lineCount)
 
-            // Action: input multi-line text with spaces
-            val textWithSpaces = "こんにちは\n 世界"
+            // Action: input multi-line text with inline space and leading indent space
+            val textWithSpaces = "こんにちは 世界\n テスト"
             viewModel.updateContent(androidx.compose.ui.text.input.TextFieldValue(text = textWithSpaces))
 
             // State changes:
-            // "こんにちは\n 世界" length = 9 chars
-            // without spaces/newlines: "こんにちは世界" = 7 chars
+            // 行頭インデントは除外し、文中スペースのみ含める: "こんにちは 世界" (8) + "テスト" (3) = 11 chars
+            // スペースを除く: "こんにちは世界テスト" = 10 chars
             // lines: 2 lines
             val updated = awaitItem()
-            assertEquals(9, updated.characterCount)
-            assertEquals(7, updated.characterCountWithoutSpaces)
+            assertEquals(11, updated.characterCount)
+            assertEquals(10, updated.characterCountWithoutSpaces)
             assertEquals(2, updated.lineCount)
+        }
+    }
+
+    @Test
+    fun `when content contains trailing newline or full-width indent spaces, character counts should exclude newlines and leading indents`() = runTest {
+        viewModel.uiState.test {
+            awaitItem()
+
+            // 1. <div>愛車がいい</div> -> 改行は文字数に含めない（5文字）
+            val convertedSingle = com.tatextist.utils.HtmlTextConverter.convertFromHtml("<div>愛車がいい</div>")
+            viewModel.updateContent(androidx.compose.ui.text.input.TextFieldValue(text = convertedSingle))
+            val stateSingle = awaitItem()
+            assertEquals(5, stateSingle.characterCount)
+            assertEquals(5, stateSingle.characterCountWithoutSpaces)
+
+            // 2. 全角2字インデント付き: <div>　　愛車がいい</div> -> 行頭インデントは両方から除外され 5文字
+            val convertedIndented = com.tatextist.utils.HtmlTextConverter.convertFromHtml("<div>　　愛車がいい</div>")
+            viewModel.updateContent(androidx.compose.ui.text.input.TextFieldValue(text = convertedIndented))
+            val stateIndented = awaitItem()
+            assertEquals(5, stateIndented.characterCount)
+            assertEquals(5, stateIndented.characterCountWithoutSpaces)
+
+            // 3. 半角0.5字インデント付き2行目: <div>愛想がいいね</div><div> サイト読んでる</div> -> 6 + 7 = 13文字
+            val convertedHalfIndent = com.tatextist.utils.HtmlTextConverter.convertFromHtml("<div>愛想がいいね</div><div> サイト読んでる</div>")
+            viewModel.updateContent(androidx.compose.ui.text.input.TextFieldValue(text = convertedHalfIndent))
+            val stateHalfIndent = awaitItem()
+            assertEquals(13, stateHalfIndent.characterCount)
+            assertEquals(13, stateHalfIndent.characterCountWithoutSpaces)
+
+            // 4. 改行＋全角2字インデント直後（2行目未入力）: どちらの文字数も 5文字のまま増えない
+            val convertedNextLineIndent = com.tatextist.utils.HtmlTextConverter.convertFromHtml("<div>愛車がいい</div><div>　　</div>")
+            viewModel.updateContent(androidx.compose.ui.text.input.TextFieldValue(text = convertedNextLineIndent))
+            val stateNextLineIndent = awaitItem()
+            assertEquals(5, stateNextLineIndent.characterCount)
+            assertEquals(5, stateNextLineIndent.characterCountWithoutSpaces)
+
+            // 5. 行頭インデント＋文中スペース: 行頭インデントは除外し、文中スペースのみ「スペースを含む」にカウント
+            val convertedWithInlineSpace = com.tatextist.utils.HtmlTextConverter.convertFromHtml("<div>　　愛車 が いい</div>")
+            viewModel.updateContent(androidx.compose.ui.text.input.TextFieldValue(text = convertedWithInlineSpace))
+            val stateInlineSpace = awaitItem()
+            assertEquals(7, stateInlineSpace.characterCount)
+            assertEquals(5, stateInlineSpace.characterCountWithoutSpaces)
         }
     }
 

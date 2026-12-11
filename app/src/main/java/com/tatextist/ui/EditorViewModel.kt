@@ -57,10 +57,26 @@ class EditorViewModel(
         scheduleAutoSave()
     }
 
+    /**
+     * 改行コード（\r, \n）および各行先頭のインデント空白を除いた文字数（文中スペース込み）を算出する
+     */
+    private fun countCharactersIncludingSpaces(plainText: String): Int {
+        return plainText.lines().sumOf { line ->
+            line.trimStart { it == ' ' || it == '\u3000' || it == '\t' || it == '\u00A0' }.length
+        }
+    }
+
+    /**
+     * 改行・半角スペース・全角スペース（インデント含む）・ノーブレークスペースを除いた文字数を算出する
+     */
+    private fun countCharactersWithoutSpaces(plainText: String): Int {
+        return plainText.count { !it.isWhitespace() && it != '\u3000' && it != '\u00A0' }
+    }
+
     fun updateContent(newContent: TextFieldValue, rawHtml: String? = null) {
         val plainText = HtmlTextConverter.extractPlainText(newContent.text)
-        val charCount = plainText.length
-        val charCountWithoutSpaces = plainText.replace("\\s+".toRegex(), "").length
+        val charCount = countCharactersIncludingSpaces(plainText)
+        val charCountWithoutSpaces = countCharactersWithoutSpaces(plainText)
         val lineCount = if (plainText.isEmpty()) 1 else plainText.lines().size
         val rubies = RubyManager.extractRubyList(newContent.text)
 
@@ -237,8 +253,8 @@ class EditorViewModel(
             if (result.isSuccess) {
                 val content = result.getOrNull() ?: ""
                 val plainText = HtmlTextConverter.extractPlainText(content)
-                val charCount = plainText.length
-                val charCountWithoutSpaces = plainText.replace("\\s+".toRegex(), "").length
+                val charCount = countCharactersIncludingSpaces(plainText)
+                val charCountWithoutSpaces = countCharactersWithoutSpaces(plainText)
                 val lineCount = if (plainText.isEmpty()) 1 else plainText.lines().size
 
                 _uiState.value = _uiState.value.copy(
@@ -352,8 +368,8 @@ class EditorViewModel(
             if (result.isSuccess) {
                 val content = result.getOrNull() ?: ""
                 val plainText = HtmlTextConverter.extractPlainText(content)
-                val charCount = plainText.length
-                val charCountWithoutSpaces = plainText.replace("\\s+".toRegex(), "").length
+                val charCount = countCharactersIncludingSpaces(plainText)
+                val charCountWithoutSpaces = countCharactersWithoutSpaces(plainText)
                 val lineCount = if (plainText.isEmpty()) 1 else plainText.lines().size
 
                 _uiState.value = _uiState.value.copy(
@@ -628,8 +644,8 @@ class EditorViewModel(
                 documentTitle = title,
                 content = TextFieldValue(contentText),
                 currentHtmlContent = htmlText,
-                characterCount = plainText.length,
-                characterCountWithoutSpaces = plainText.replace("\\s+".toRegex(), "").length,
+                characterCount = countCharactersIncludingSpaces(plainText),
+                characterCountWithoutSpaces = countCharactersWithoutSpaces(plainText),
                 lineCount = if (plainText.isEmpty()) 1 else plainText.lines().size,
                 rubyList = rubies,
                 currentParagraphStyle = ParagraphStyle.NORMAL,

@@ -146,8 +146,8 @@ fun VerticalEditor(
         modifier = modifier.fillMaxSize(),
         factory = { context ->
             WebView(context).apply {
-                // WebViewのデバッグモードを有効にする（ChromeのInspect用）
-                WebView.setWebContentsDebuggingEnabled(true)
+                // デバッグビルド時のみ WebView のリモートデバッグを有効化（リリースビルドでは自動で無効）
+                WebView.setWebContentsDebuggingEnabled(com.tatextist.BuildConfig.DEBUG)
                 
                 // 背景色をComposeのsurfaceColorと同期
                 setBackgroundColor(surfaceColor.toArgb())

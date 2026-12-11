@@ -803,3 +803,17 @@
 - **対策 (How):**
   1. 範囲選択なしの分岐から `execCommand('fontSize' / 'fontName' / 'foreColor')` を廃止。ボトムシート開閉前のカーソル位置を復元した上で、空行（空白・中点のみの行を含む）は行要素（`div` / `p` / `h1`〜`h4`）のインラインスタイルを直接更新し、既存本文がある行では予約オブジェクト `window.pendingTypingStyle` に保持して、IME確定（`compositionend`）または直接入力（`input`）の直後に標準DOM（`splitText` + `<span>`）で新しく入った文字のみへ適用する方式（`window.applyPendingTypingStyle`）に変更。`checkAndReportFormatState` でも予約スタイルを優先報告してボトムシート表示を同期。
   2. 箇条書き付与時に、行頭のテキストノードから先頭の半角・全角スペース（`<rt>` 内を除く）および空行ダミー `<br>` を除去してから、標準DOM操作で中点「・」を挿入するよう修正。実機／エミュレータで解消を確認。
+
+---
+
+## Bug 061: 改行や行頭インデント（全角・半角スペース）が文字数カウントに加算される不具合
+- **現象 (What):**
+  1. 新規メモで5文字（例: `<div>愛車がいい</div>`）を入力しただけで文字数が `6` と表示される。
+  2. インデント設定後にスペースキーや改行で行頭インデント（全角スペース `　` や半角スペース ` `）を挿入すると、下部バーのリアルタイム文字数表示や文字数モーダル内の「文字数（スペースを除く）」「文字数」がインデント分だけ増加してしまう。
+- **原因 (Why):**
+  1. `HtmlTextConverter.convertFromHtml` が `</div>` を `\n` に変換するため、`"愛車がいい\n"` に対して `EditorViewModel.kt` がそのまま `plainText.length` を算出しており、改行コード `\n` まで1文字として数えていた。
+  2. `EditorViewModel.kt` の「文字数（スペースを除く）」が `plainText.replace("\\s+".toRegex(), "").length` を使っており、JVM/Kotlin の正規表現 `\s` は全角スペース（`\u3000`）に一致しないため、全角インデント空白を除外できていなかった。
+  3. 下部バーのリアルタイム表示バッジ（`EditorScreen.kt`）がスペース・改行込みの `characterCount` を表示していた。
+- **対策 (How):**
+  1. `EditorViewModel.kt` に共通集計関数 `countCharactersIncludingSpaces`（改行および各行先頭のインデント空白を除外し、文中スペースのみ含める）と `countCharactersWithoutSpaces`（改行・半角スペース・全角スペース `\u3000`・ノーブレークスペース `\u00A0` をすべて除外）を導入し、更新・読込の全4箇所を統一。
+  2. `EditorScreen.kt` の下部バーリアルタイム表示を `characterCountWithoutSpaces` に変更し、モーダル内ラベルも「文字数（スペースを含む）」へ明確化。`EditorViewModelTest.kt` にTDDテストを追加し、実機（`Pixel 9a`）で解消を確認。

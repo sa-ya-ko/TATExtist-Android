@@ -160,7 +160,6 @@ fun EditorScreen(
     
     // ツールボトムシートの開閉状態
     var showToolsBottomSheet by remember { mutableStateOf(false) }
-    var proFeatureNotice by remember { mutableStateOf<String?>(null) }
 
     // 2. WebViewにルビ挿入を命令するためのリクエスト用変数
     var rubyRequest by remember { mutableStateOf<String?>(null) }
@@ -236,31 +235,27 @@ fun EditorScreen(
                     )
                 },
                 actions = {
-                    // 1. 保存（Google Drive保存）ボタン
-                    if (uiState.isCloudLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .size(24.dp),
-                            strokeWidth = 2.dp
-                        )
-                    }
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = {
-                            if (!AppConfig.IS_PRO_VERSION) {
-                                proFeatureNotice = "Google Drive連携"
-                            } else {
-                                onSaveToCloud()
-                            }
-                        },
-                        enabled = !uiState.isCloudLoading,
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                    ) {
-                        Text("保存", style = MaterialTheme.typography.labelMedium)
-                    }
+                    // 1. 保存（Google Drive保存）ボタン（Pro版のみ表示）
+                    if (AppConfig.IS_PRO_VERSION) {
+                        if (uiState.isCloudLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .padding(end = 6.dp)
+                                    .size(24.dp),
+                                strokeWidth = 2.dp
+                            )
+                        }
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = { onSaveToCloud() },
+                            enabled = !uiState.isCloudLoading,
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text("保存", style = MaterialTheme.typography.labelMedium)
+                        }
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
 
                     // 2. Undo（取り消し）ボタン
                     IconButton(
@@ -391,7 +386,7 @@ fun EditorScreen(
                                 modifier = Modifier.padding(horizontal = 4.dp)
                             ) {
                                 Text(
-                                    text = "${uiState.characterCount}字",
+                                    text = "${uiState.characterCountWithoutSpaces}字",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -607,20 +602,18 @@ fun EditorScreen(
                         expanded = showDownloadMenu,
                         onDismissRequest = { showDownloadMenu = false }
                     ) {
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("Webページ (.html)") },
-                            onClick = {
-                                showDownloadMenu = false
-                                showToolsBottomSheet = false
-                                if (!AppConfig.IS_PRO_VERSION) {
-                                    proFeatureNotice = "Webページ出力 (.html)"
-                                } else {
+                        if (AppConfig.IS_PRO_VERSION) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Webページ (.html)") },
+                                onClick = {
+                                    showDownloadMenu = false
+                                    showToolsBottomSheet = false
                                     pendingExportFormat = com.tatextist.utils.ExportFormat.HTML
                                     val title = if (uiState.documentTitle.isNotBlank() && uiState.documentTitle != "名称未定") uiState.documentTitle else "無題"
                                     saveLocalFileLauncher.launch("$title.html")
                                 }
-                            }
-                        )
+                            )
+                        }
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text("マークダウン (.md)") },
                             onClick = {
@@ -631,77 +624,69 @@ fun EditorScreen(
                                 saveLocalFileLauncher.launch("$title.md")
                             }
                         )
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("PDFドキュメント (.pdf)") },
-                            onClick = {
-                                showDownloadMenu = false
-                                showToolsBottomSheet = false
-                                if (!AppConfig.IS_PRO_VERSION) {
-                                    proFeatureNotice = "PDFドキュメント出力 (.pdf) / 印刷"
-                                } else {
+                        if (AppConfig.IS_PRO_VERSION) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("PDFドキュメント (.pdf)") },
+                                onClick = {
+                                    showDownloadMenu = false
+                                    showToolsBottomSheet = false
                                     onPrintRequest()
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
                 }
 
-                androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                if (AppConfig.IS_PRO_VERSION) {
+                    androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                // Google Driveに保存
-                androidx.compose.material3.Surface(
-                    onClick = {
-                        showToolsBottomSheet = false
-                        if (!AppConfig.IS_PRO_VERSION) {
-                            proFeatureNotice = "Google Drive連携"
-                        } else {
+                    // Google Driveに保存
+                    androidx.compose.material3.Surface(
+                        onClick = {
+                            showToolsBottomSheet = false
                             onSaveToCloud()
-                        }
-                    },
-                    enabled = !uiState.isCloudLoading,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        },
+                        enabled = !uiState.isCloudLoading,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "Google Driveに保存",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Google Driveに保存",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
-                }
 
-                // Google Driveから開く
-                androidx.compose.material3.Surface(
-                    onClick = {
-                        showToolsBottomSheet = false
-                        if (!AppConfig.IS_PRO_VERSION) {
-                            proFeatureNotice = "Google Drive連携"
-                        } else {
+                    // Google Driveから開く
+                    androidx.compose.material3.Surface(
+                        onClick = {
+                            showToolsBottomSheet = false
                             onLoadFromCloud()
-                        }
-                    },
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        },
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "Google Driveから開く",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Google Driveから開く",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
 
@@ -729,8 +714,8 @@ fun EditorScreen(
                     }
                 }
 
-                // 3. Drive連携解除（ログイン時のみ）
-                if (uiState.isDriveSignedIn) {
+                // 3. Drive連携解除（Pro版かつログイン時のみ）
+                if (AppConfig.IS_PRO_VERSION && uiState.isDriveSignedIn) {
                     androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     androidx.compose.material3.Surface(
                         onClick = {
@@ -795,7 +780,7 @@ fun EditorScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("文字数")
+                        Text("文字数（スペースを含む）")
                         Text(
                             text = "${uiState.characterCount}",
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
@@ -892,37 +877,6 @@ fun EditorScreen(
                     shape = androidx.compose.foundation.shape.CircleShape
                 ) {
                     Text("キャンセル")
-                }
-            }
-        )
-    }
-
-    // 6. 有料版（Pro）提供予定機能の案内ダイアログ
-    if (proFeatureNotice != null) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { proFeatureNotice = null },
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = {
-                Text(
-                    text = "有料版（Pro）提供予定機能",
-                    style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = "「${proFeatureNotice}」は、今後の有料版（Pro版）にて提供予定の機能です。\n\n無料版では「端末に保存 (.txt)」や「マークダウン出力 (.md)」をご利用いただけます。",
-                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
-                    color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = { proFeatureNotice = null },
-                    shape = androidx.compose.foundation.shape.CircleShape
-                ) {
-                    Text("OK")
                 }
             }
         )

@@ -165,16 +165,14 @@
 開発版から、外部へ配布・公開できる本番リリース版へ仕上げるためのチェックリストです。
 
 ### 1. アプリ内部の最終仕上げ（コード・仕様の整理）
-- [ ] **WebView デバッグ設定の本番OFF化**
-  - `VerticalEditor.kt` の `WebView.setWebContentsDebuggingEnabled(true)` をデバッグビルド時のみ有効になるよう切り替え（セキュリティ対策）
-- [ ] **バージョン表記の統一**
-  - `app/build.gradle.kts` の `versionName`（現在 `"1.0"`）と `AboutDataProvider.kt`（現在 `"1.0.0"`）の表記ズレを解消（統一またはアプリ情報からの自動取得）
-- [ ] **Google Drive 連携・Pro版フラグ（`AppConfig.IS_PRO_VERSION`）の方針確定**
-  - 初回リリースを全機能無料開放にするか、有料機能枠を設けるかを決定
-  - Google Drive 連携ボタンを残す場合は本番署名鍵での Google Sign-In 動作確認を実施（初回はローカル保存＋PDF/HTML出力に絞って一旦非表示にする判断も可）
-- [ ] **最終実機通しテスト**
-  - 端末の「戻る」ボタン／スワイプ戻る挙動（エディタ→一覧に戻る、一覧で終了等）の確認
-  - 画面の横向き回転、ダークモード／ライトモード切り替えの最終確認
+- [x] **WebView デバッグ設定の本番OFF化**
+  - `VerticalEditor.kt` の `WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)` によりデバッグビルド時のみ有効になるよう切り替え済み（セキュリティ対策）
+- [x] **バージョン表記の統一**
+  - `app/build.gradle.kts` の `versionName` を `"1.0.0"` に統一し、`AboutDataProvider.kt` から `BuildConfig.VERSION_NAME` を自動取得するよう修正済み（`AboutInfoTest` で一致検証）
+- [x] **Google Drive 連携・Pro版フラグ（`AppConfig.IS_PRO_VERSION`）の方針確定**
+  - 初回リリースは無料版（`IS_PRO_VERSION = false`）とし、有料機能（`.html` / `.pdf` / `.json` / `.epub` / `.md`プレビュー / Google Drive保存・開く / ルビライブ編集 / 原稿用紙風背景）のうち実装済みUIボタンを非表示化済み（`AppConfigTest` で検証）
+- [x] **最終実機通しテスト**
+  - 端末の「戻る」ボタン／スワイプ戻る挙動、横向き回転、ダーク／ライトモード切り替え、無料版UI、文字数カウントの改行・行頭インデント除外（Bug 061）まで実機確認済み
 
 ### 2. リリース版アプリ（配布ファイル）の作成準備
 - [ ] **リリース用署名鍵（Keystore）の作成と保管**

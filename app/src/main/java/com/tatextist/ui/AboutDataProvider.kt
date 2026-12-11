@@ -28,7 +28,7 @@ object AboutDataProvider {
     fun getAppInfo(): AppInfo {
         return AppInfo(
             appName = "TATExtist",
-            versionName = "1.0.0",
+            versionName = com.tatextist.BuildConfig.VERSION_NAME,
             description = "思いついた時にすぐ縦書きでメモできるエディタ\n縦書き執筆・青空文庫形式ルビ対応",
 
             copyright = "© 2026 TATExtist"

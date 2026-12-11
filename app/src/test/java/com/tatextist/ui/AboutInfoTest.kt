@@ -16,6 +16,7 @@ class AboutInfoTest {
         val info = AboutDataProvider.getAppInfo()
         assertEquals("TATExtist", info.appName)
         assertEquals("1.0.0", info.versionName)
+        assertEquals(com.tatextist.BuildConfig.VERSION_NAME, info.versionName)
         assertTrue(info.description.isNotBlank(), "説明文が含まれていること")
     }
 
