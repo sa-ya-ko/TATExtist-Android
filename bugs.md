@@ -817,3 +817,25 @@
 - **対策 (How):**
   1. `EditorViewModel.kt` に共通集計関数 `countCharactersIncludingSpaces`（改行および各行先頭のインデント空白を除外し、文中スペースのみ含める）と `countCharactersWithoutSpaces`（改行・半角スペース・全角スペース `\u3000`・ノーブレークスペース `\u00A0` をすべて除外）を導入し、更新・読込の全4箇所を統一。
   2. `EditorScreen.kt` の下部バーリアルタイム表示を `characterCountWithoutSpaces` に変更し、モーダル内ラベルも「文字数（スペースを含む）」へ明確化。`EditorViewModelTest.kt` にTDDテストを追加し、実機（`Pixel 9a`）で解消を確認。
+
+---
+
+## Bug 062: リリース版実機検証で検出された縦書き編集まわりの5件の不具合（箇条書き解除・矢印キー・ルビ誤爆・選択メニュー干渉・25px伝染）
+- **現象 (What):**
+  1. 箇条書き解除後も中点と同じ位置からテキストが始まって設定インデントにならず、先頭で削除すると中点が復活する。
+  2. 縦書きで「」入力後にキーボードの `◀️` をタップすると「」の間（上）ではなく横の行へ移動する（`◀️` `▶️` が上下ではなく横移動になる）。
+  3. 今タップしている箇所ではなく、その前に選択した箇所へルビが振られることがある。
+  4. 画面下寄りでテキスト選択した際、「切り取り・コピー」等の選択メニューが下部バーと近接・重複し、ルビやスタイルボタンが反応しない。
+  5. 改行や再描画のタイミングで急にテキストが `25px` になることがあった。
+- **原因 (Why):**
+  1. キーボードで「・」を消した際に `class="bullet-line"`（`padding-top: 2.5em; text-indent: -1em;`）が残存していたほか、空行Enter解除時のインデント復元・カーソル再配置漏れ、およびボトムシート解除時の非推奨 `execCommand('delete')` による行結合が起きていた。
+  2. 縦書き（`writing-mode: vertical-rl`）ではソフトウェアキーボードの `KEYCODE_DPAD_LEFT` / `RIGHT` が物理的な左右（列移動）として解釈されるため。
+  3. `rubyRequest` が過去の保存範囲（`savedRange` / `frozenSelection`）を現在の選択範囲（`activeRange`）より優先していたほか、`pointerdown` やルビシート起動時に古い選択範囲がクリアされず、挿入後カーソルも文書末尾のルビへ移動していた。
+  4. WebView の `ActionMode.TYPE_FLOATING` メニューが下部フローティングツールバー上へ重なってタッチを吸収していた。
+  5. `performEnterSplit()` が `curLine.querySelector('[style*="font-size"]')` で段落途中の別サイズ（`25px` 等）を次行へコピーしており、さらに `#editor` 基本CSSの `font-size` が一時的な検出値 `uiState.fontSize` に連動していた。
+- **対策 (How):**
+  1. `input` イベントで先頭に「・」がない `.bullet-line` クラスを自動除去。箇条書き解除（ボトムシート・空行Enter）を標準DOM操作へ統一し、設定幅 `window.indentWidth` のインデント復元とカーソル再配置を実施。
+  2. `VerticalEditor.kt` に `VerticalWritingWebView` を導入し、`InputConnectionWrapper.sendKeyEvent` / `dispatchKeyEvent`（`VIRTUAL_KEYBOARD`）で `KEYCODE_DPAD_LEFT` → `UP`、`RIGHT` → `DOWN` へ変換。
+  3. `rubyRequest` を `activeRange` 最優先＆ `#editor` 内存在チェックへ修正し、`pointerdown` クリア・ボトムシート起動時スナップショット同期（`snapshotSelectionForBottomSheet`）・`data-just-inserted` による正確な挿入後カーソル移動を追加。
+  4. `VerticalWritingWebView` で `ActionMode.Callback2.onGetContentRect` をオーバーライドし、下端から `112dp` 以内の選択時はメニューを上方向へシフトして下部バーとの重複を解消。
+  5. `performEnterSplit()` のスタイル引き継ぎをカーソル位置直近要素（`closest`）のみに限定し、`#editor` 基本CSSを `20px` 固定へ変更。署名付きリリース版 APK を `Pixel 9a` 実機へインストールして全5件の解消を確認。

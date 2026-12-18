@@ -435,6 +435,7 @@ fun EditorScreen(
             onParagraphStyleConsumed = onParagraphStyleConsumed,
             onParagraphStyleDetected = onParagraphStyleDetected,
             showFontSettingsBottomSheet = uiState.showFontSettingsBottomSheet,
+            showRubyBottomSheet = showSettingsSheet,
             modifier = Modifier.padding(innerPadding)
         )
     }

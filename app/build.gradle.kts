@@ -1,7 +1,19 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.gms.google-services")
+}
+
+// ローカルの keystore.properties が存在する場合のみリリース署名設定を読み込む
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties()
+val hasKeystoreConfig = keystorePropertiesFile.exists().also { exists ->
+    if (exists) {
+        FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+    }
 }
 
 android {
@@ -21,8 +33,30 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasKeystoreConfig) {
+            create("release") {
+                val rawStorePath = keystoreProperties.getProperty("storeFile").orEmpty().trim()
+                if (rawStorePath.isNotEmpty()) {
+                    val resolvedPath = if (rawStorePath.startsWith("~/")) {
+                        System.getProperty("user.home") + rawStorePath.substring(1)
+                    } else {
+                        rawStorePath
+                    }
+                    storeFile = file(resolvedPath)
+                }
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasKeystoreConfig) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

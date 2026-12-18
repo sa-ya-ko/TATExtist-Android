@@ -1,6 +1,17 @@
 package com.tatextist.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Rect
+import android.view.ActionMode
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -47,6 +58,7 @@ fun VerticalEditor(
     onParagraphStyleConsumed: () -> Unit = {},
     onParagraphStyleDetected: (String?) -> Unit = {},
     showFontSettingsBottomSheet: Boolean = false,
+    showRubyBottomSheet: Boolean = false,
     modifier: Modifier = Modifier
 ) {
 
@@ -84,6 +96,7 @@ fun VerticalEditor(
     val lastHandledPrintIdRef = remember { arrayOf<Long?>(null) }
     val lastThemeSignatureRef = remember { arrayOf<String?>(null) }
     val lastBottomSheetOpenRef = remember { arrayOf(false) }
+    val lastRubySheetOpenRef = remember { arrayOf(false) }
 
     // WebViewとComposeのテキスト状態を同期するための変数（ループ防止用）
     // mutableStateOfを使うと不要な再描画が走り、IMEの漢字変換（コンポジション）が強制終了されるため、配列で状態を持たせます
@@ -141,11 +154,11 @@ fun VerticalEditor(
         }
     }
 
-    // 2. WebView用エディタの実装
+    // 2. WebView用エディタの実装（縦書きカーソル補正・フローティングメニュー重なり防止対応）
     AndroidView(
         modifier = modifier.fillMaxSize(),
-        factory = { context ->
-            WebView(context).apply {
+        factory = { viewContext ->
+            VerticalWritingWebView(viewContext).apply {
                 // デバッグビルド時のみ WebView のリモートデバッグを有効化（リリースビルドでは自動で無効）
                 WebView.setWebContentsDebuggingEnabled(com.tatextist.BuildConfig.DEBUG)
                 
@@ -213,7 +226,7 @@ fun VerticalEditor(
                                 #editor {
                                     writing-mode: vertical-rl;
                                     box-sizing: border-box;
-                                    font-size: ${fontSize}px;
+                                    font-size: 20px;
                                     line-height: 2;
                                     font-family: $fontFamilyCss;
                                     outline: none;
@@ -424,6 +437,15 @@ fun VerticalEditor(
                                     }
                                 });
 
+                                // キーボード削除等で先頭の中点「・」が消えた行から bullet-line クラスを即座に外し、余計な字下げが残らないようにする
+                                var bulletLines = editor.querySelectorAll('.bullet-line');
+                                bulletLines.forEach(function(bl) {
+                                    var blText = (bl.textContent || '').replace(/\u200B/g, '');
+                                    if (!/^[ 　]*・/.test(blText)) {
+                                        bl.classList.remove('bullet-line');
+                                    }
+                                });
+
                                 AndroidBridge.onTextChanged(editor.innerHTML);
                             });
 
@@ -606,22 +628,48 @@ fun VerticalEditor(
                                 }
                             });
                             
-                            // ユーザーがエディタを手動タップした時：選択範囲が存在しない（完全に1点カーソルの）時のみ静かに解除
+                            // ユーザーがエディタを手動タップした時：過去に保存された古い選択範囲をクリアして別箇所への誤適用（ルビ誤爆等）を防ぐ
                             editor.addEventListener('pointerdown', function() {
-                                // pointerdown直後はブラウザがまだ新しい選択範囲を確定していないため、
-                                // ここで無理に frozenSelection を null にせず、selectionchange に委ねる
+                                window.frozenSelection = null;
+                                window.lastSelectionRange = null;
                             });
 
                             // ユーザーが文字選択を終えて指を離した瞬間に最新の選択範囲を確定・保存
                             editor.addEventListener('pointerup', function() {
                                 var sel = window.getSelection();
-                                if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+                                if (sel && sel.rangeCount > 0) {
                                     var r = sel.getRangeAt(0);
-                                    window.frozenSelection = r.cloneRange();
-                                    window.lastSelectionRange = r.cloneRange();
                                     window.savedRange = r.cloneRange();
+                                    window.lastCaretRange = r.cloneRange();
+                                    if (!sel.isCollapsed) {
+                                        window.frozenSelection = r.cloneRange();
+                                        window.lastSelectionRange = r.cloneRange();
+                                    } else {
+                                        window.frozenSelection = null;
+                                        window.lastSelectionRange = null;
+                                    }
                                 }
                             });
+
+                            // ボトムシート（スタイル／ルビ）を開く瞬間に現在のライブ選択状態を確定・同期する関数
+                            window.snapshotSelectionForBottomSheet = function() {
+                                var sel = window.getSelection();
+                                if (sel && sel.rangeCount > 0) {
+                                    var r = sel.getRangeAt(0);
+                                    if (editor.contains(r.startContainer)) {
+                                        window.savedRange = r.cloneRange();
+                                        window.lastCaretRange = r.cloneRange();
+                                        if (!sel.isCollapsed) {
+                                            window.frozenSelection = r.cloneRange();
+                                            window.lastSelectionRange = r.cloneRange();
+                                        } else {
+                                            window.frozenSelection = null;
+                                            window.lastSelectionRange = null;
+                                        }
+                                    }
+                                }
+                                window.checkAndReportFormatState && window.checkAndReportFormatState(true);
+                            };
 
                             window.savedRange = null;
                             window.lastSelectionRange = null;
@@ -1076,12 +1124,28 @@ fun VerticalEditor(
                                     var isCurrentBullet = /^[ 　]*・/.test(lineText);
                                     var trimmedLine = lineText.trim();
 
-                                    // 箇条書き記号「・」だけで中身が空の場合、箇条書きを終了して通常の空行に戻す
+                                    // 箇条書き記号「・」だけで中身が空の場合、箇条書きを終了して通常の行（設定幅のインデント付き）へ戻し、カーソルを再配置する
                                     if (isCurrentBullet && (trimmedLine === '・' || trimmedLine.length === 0)) {
                                         curLine.classList.remove('bullet-line');
-                                        curLine.innerHTML = '<br>';
+                                        var exitIndent = width > 0 ? getIndentSpaces(width) : '';
+                                        var exitRange = document.createRange();
+                                        if (exitIndent.length > 0) {
+                                            curLine.innerHTML = '';
+                                            var exitIndentNode = document.createTextNode(exitIndent);
+                                            curLine.appendChild(exitIndentNode);
+                                            exitRange.setStart(exitIndentNode, exitIndentNode.nodeValue.length);
+                                            exitRange.collapse(true);
+                                        } else {
+                                            curLine.innerHTML = '<br>';
+                                            exitRange.selectNodeContents(curLine);
+                                            exitRange.collapse(true);
+                                        }
+                                        sel.removeAllRanges();
+                                        sel.addRange(exitRange);
+                                        window.lastCaretRange = exitRange.cloneRange();
+                                        window.savedRange = exitRange.cloneRange();
                                         AndroidBridge.onTextChanged(editor.innerHTML);
-                                        window.checkAndReportFormatState();
+                                        window.checkAndReportFormatState(true);
                                         if (window.saveHistory) window.saveHistory();
                                         return;
                                     }
@@ -1089,17 +1153,32 @@ fun VerticalEditor(
                                     // 新しい段落DIV要素を作成
                                     var newDiv = document.createElement('div');
 
-                                    // 直前の行（curLine）のスタイル（フォントファミリー、文字サイズ、文字色）を次行に確実に引き継ぐ
+                                    // 直前の行（curLine）およびカーソル位置の実際の要素に付いていたスタイルのみを次行へ引き継ぐ
+                                    // （段落途中の無関係な 25px 要素などを querySelector で拾って伝染させない）
                                     if (curLine) {
-                                        if (curLine.style.fontFamily) newDiv.style.fontFamily = curLine.style.fontFamily;
-                                        if (curLine.style.fontSize) newDiv.style.fontSize = curLine.style.fontSize;
-                                        if (curLine.style.color) newDiv.style.color = curLine.style.color;
+                                        var caretNodeForStyle = range.startContainer;
+                                        var caretElForStyle = (caretNodeForStyle && caretNodeForStyle.nodeType === 3) ? caretNodeForStyle.parentElement : caretNodeForStyle;
+                                        if (caretElForStyle && !curLine.contains(caretElForStyle)) {
+                                            caretElForStyle = curLine;
+                                        }
+                                        var famEl = caretElForStyle ? caretElForStyle.closest('[style*="font-family"]') : null;
+                                        var sizeEl = caretElForStyle ? caretElForStyle.closest('[style*="font-size"]') : null;
+                                        var colEl = caretElForStyle ? caretElForStyle.closest('[style*="color"]') : null;
 
-                                        var lastStyledEl = curLine.querySelector('[style*="font-family"], [style*="font-size"], [style*="color"]');
-                                        if (lastStyledEl) {
-                                            if (!newDiv.style.fontFamily && lastStyledEl.style.fontFamily) newDiv.style.fontFamily = lastStyledEl.style.fontFamily;
-                                            if (!newDiv.style.fontSize && lastStyledEl.style.fontSize) newDiv.style.fontSize = lastStyledEl.style.fontSize;
-                                            if (!newDiv.style.color && lastStyledEl.style.color) newDiv.style.color = lastStyledEl.style.color;
+                                        if (famEl && curLine.contains(famEl) && famEl !== editor && famEl.style.fontFamily) {
+                                            newDiv.style.fontFamily = famEl.style.fontFamily;
+                                        } else if (curLine.style.fontFamily) {
+                                            newDiv.style.fontFamily = curLine.style.fontFamily;
+                                        }
+                                        if (sizeEl && curLine.contains(sizeEl) && sizeEl !== editor && !/^H[1-4]$/i.test(sizeEl.tagName) && sizeEl.style.fontSize) {
+                                            newDiv.style.fontSize = sizeEl.style.fontSize;
+                                        } else if (curLine.style.fontSize && !/^H[1-4]$/i.test(curLine.tagName)) {
+                                            newDiv.style.fontSize = curLine.style.fontSize;
+                                        }
+                                        if (colEl && curLine.contains(colEl) && colEl !== editor && colEl.getAttribute('data-color-reset') !== 'true' && colEl.style.color) {
+                                            newDiv.style.color = colEl.style.color;
+                                        } else if (curLine.style.color) {
+                                            newDiv.style.color = curLine.style.color;
                                         }
                                     }
 
@@ -1382,14 +1461,23 @@ fun VerticalEditor(
                 webView.evaluateJavascript(themeJs, null)
             }
 
-            // ボトムシートが開かれた瞬間に、最新のフォントスタイル・箇条書き・装飾状態を即時問い合わせて同期
+            // ボトムシート（スタイル／ルビ）が開かれた瞬間に、最新の選択範囲・スタイル状態を即時同期
             if (showFontSettingsBottomSheet) {
                 if (!lastBottomSheetOpenRef[0]) {
-                    lastBottomSheetOpenRef[0] = true
-                    webView.evaluateJavascript("window.checkAndReportFormatState && window.checkAndReportFormatState(true);", null)
+                    lastBottomSheetOpenRef[0] = true;
+                    webView.evaluateJavascript("window.snapshotSelectionForBottomSheet && window.snapshotSelectionForBottomSheet();", null)
                 }
             } else {
                 lastBottomSheetOpenRef[0] = false
+            }
+
+            if (showRubyBottomSheet) {
+                if (!lastRubySheetOpenRef[0]) {
+                    lastRubySheetOpenRef[0] = true
+                    webView.evaluateJavascript("window.snapshotSelectionForBottomSheet && window.snapshotSelectionForBottomSheet();", null)
+                }
+            } else {
+                lastRubySheetOpenRef[0] = false
             }
 
             // ルビ一覧アイテムがタップされた時に、該当の <ruby> までスクロール移動する
@@ -1605,12 +1693,17 @@ fun VerticalEditor(
                 val js = """
                     (function() {
                         try {
+                            var editorEl = document.getElementById('editor');
                             var curSel = window.getSelection();
+                            var isValidRange = function(r) {
+                                return !!(r && !r.collapsed && editorEl && editorEl.contains(r.startContainer) && editorEl.contains(r.endContainer));
+                            };
                             var activeRange = (curSel && curSel.rangeCount > 0 && !curSel.isCollapsed) ? curSel.getRangeAt(0) : null;
-                            var range = (window.savedRange && !window.savedRange.collapsed ? window.savedRange : null) ||
-                                        (window.frozenSelection && !window.frozenSelection.collapsed ? window.frozenSelection : null) ||
-                                        (window.lastSelectionRange && !window.lastSelectionRange.collapsed ? window.lastSelectionRange : null) ||
-                                        activeRange;
+                            // 現在のアクティブ選択を最優先し、過去の古い選択範囲へ誤爆しないようにする
+                            var range = (isValidRange(activeRange) ? activeRange : null) ||
+                                        (isValidRange(window.savedRange) ? window.savedRange : null) ||
+                                        (isValidRange(window.frozenSelection) ? window.frozenSelection : null) ||
+                                        (isValidRange(window.lastSelectionRange) ? window.lastSelectionRange : null);
 
                             if (range) {
                                 var baseText = range.toString();
@@ -1667,7 +1760,7 @@ fun VerticalEditor(
                                     }
 
                                     var rubyAttrs = sizeVal ? (' style="font-size: ' + sizeVal + ';" data-custom-size="true"') : '';
-                                    var rubyHtml = '<ruby' + rubyAttrs + '>' + styledBase + '<rt>${actualRuby}</rt></ruby>';
+                                    var rubyHtml = '<ruby data-just-inserted="true"' + rubyAttrs + '>' + styledBase + '<rt>${actualRuby}</rt></ruby>';
                                     var html = parentU ? "<u>" + rubyHtml + "</u>" : rubyHtml;
 
                                     window.ignoreSelectionChange = true;
@@ -1693,10 +1786,10 @@ fun VerticalEditor(
                                         });
                                     }
 
-                                    // 挿入された最新のルビ要素の直後（外側）にキャレットを確実に移動
-                                    var allRubies = edEl.querySelectorAll('ruby');
-                                    var insertedRuby = allRubies[allRubies.length - 1];
+                                    // 今まさに挿入したルビ要素の直後（外側）にキャレットを確実に移動
+                                    var insertedRuby = edEl.querySelector('ruby[data-just-inserted="true"]');
                                     if (insertedRuby) {
+                                        insertedRuby.removeAttribute('data-just-inserted');
                                         var afterRubyRange = document.createRange();
                                         afterRubyRange.setStartAfter(insertedRuby);
                                         afterRubyRange.collapse(true);
@@ -1713,6 +1806,7 @@ fun VerticalEditor(
                                     
                                     // Android側へ通知する際はゼロ幅スペースを完全に除去して文字カウントや保存データを保護
                                     AndroidBridge.onTextChanged(edEl.innerHTML.replace(/\u200B/g, ''));
+                                    if (window.saveHistory) window.saveHistory();
                                     
                                     // 範囲をリセットし、ロックを解除
                                     window.savedRange = null;
@@ -1888,28 +1982,42 @@ fun VerticalEditor(
 
                                 if (lineBlock && lineBlock !== editor) {
                                     var rawText = (lineBlock.textContent || '').replace(/\u200B/g, '');
-                                    var hasBullet = /^[ 　]*・/.test(rawText);
+                                    var hasBullet = /^[ 　]*・/.test(rawText) || lineBlock.classList.contains('bullet-line');
 
-                                    // Undo履歴スタックに記録させるため、行頭にカーソルを合わせて insertText / delete を実行
                                     if (hasBullet) {
-                                        // 箇条書き解除: 先頭の中点「・」を選択して削除
+                                        // 箇条書き解除: bullet-line クラスを外し、標準DOM操作で先頭の中点「・」を安全に除去（execCommand('delete')による行結合・中点復活を防止）
                                         lineBlock.classList.remove('bullet-line');
-                                        var textNode = null;
-                                        // 行内の先頭テキストノードを検索
                                         var walker = document.createTreeWalker(lineBlock, NodeFilter.SHOW_TEXT, null, false);
                                         var n = walker.nextNode();
                                         while (n) {
-                                            var idx = n.nodeValue.indexOf('・');
+                                            if (n.parentElement && n.parentElement.closest('rt')) {
+                                                n = walker.nextNode();
+                                                continue;
+                                            }
+                                            var v = n.nodeValue || '';
+                                            var idx = v.indexOf('・');
                                             if (idx !== -1) {
-                                                var delRange = document.createRange();
-                                                delRange.setStart(n, idx);
-                                                delRange.setEnd(n, idx + 1);
-                                                sel.removeAllRanges();
-                                                sel.addRange(delRange);
-                                                document.execCommand('delete', false, null);
+                                                n.nodeValue = v.substring(0, idx) + v.substring(idx + 1);
                                                 break;
                                             }
                                             n = walker.nextNode();
+                                        }
+                                        // 解除後は設定中のインデント幅（window.indentWidth）を復元
+                                        var restoreIndent = (baseIndent > 0) ? getIndentSpaces(baseIndent) : '';
+                                        var remainingPlain = (lineBlock.textContent || '').replace(/\u200B/g, '');
+                                        if (remainingPlain.length === 0) {
+                                            lineBlock.innerHTML = '';
+                                            if (restoreIndent.length > 0) {
+                                                lineBlock.appendChild(document.createTextNode(restoreIndent));
+                                            } else {
+                                                lineBlock.appendChild(document.createElement('br'));
+                                            }
+                                        } else if (restoreIndent.length > 0 && !/^[ 　]/.test(remainingPlain)) {
+                                            if (lineBlock.firstChild && lineBlock.firstChild.nodeType === 3) {
+                                                lineBlock.firstChild.nodeValue = restoreIndent + (lineBlock.firstChild.nodeValue || '');
+                                            } else {
+                                                lineBlock.insertBefore(document.createTextNode(restoreIndent), lineBlock.firstChild);
+                                            }
                                         }
                                     } else {
                                         // 箇条書き付与: 行頭インデント等で入った先頭の空白を除去してから、標準DOMで中点「・」を先頭に挿入
@@ -1941,10 +2049,13 @@ fun VerticalEditor(
                                         }
                                     }
 
-                                    // キャレットを行末（テキストの直後）に配置
+                                    // キャレットを行末（テキストの直後、空行<br>のみなら先頭）に配置
                                     var newRange = document.createRange();
                                     if (lineBlock.lastChild && lineBlock.lastChild.nodeType === 3) {
                                         newRange.setStart(lineBlock.lastChild, (lineBlock.lastChild.nodeValue || '').length);
+                                        newRange.collapse(true);
+                                    } else if (lineBlock.childNodes.length === 1 && lineBlock.firstChild.nodeName === 'BR') {
+                                        newRange.selectNodeContents(lineBlock);
                                         newRange.collapse(true);
                                     } else {
                                         newRange.selectNodeContents(lineBlock);
@@ -2298,4 +2409,98 @@ fun VerticalEditor(
             }
         }
     )
+}
+
+/**
+ * 縦書きエディタ専用の WebView サブクラス
+ * 1. ソフトウェアキーボード（Gboard 等）の ◀️ / ▶️ を縦書きの文字前後（上 / 下）移動へ変換
+ * 2. テキスト選択時のフローティングメニュー（「切り取り・コピー」等）が下部ツールバーと重ならないよう表示位置を補正
+ */
+private class VerticalWritingWebView(context: Context) : WebView(context) {
+
+    private fun translateSoftArrowKey(event: KeyEvent): KeyEvent {
+        val mappedKeyCode = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> KeyEvent.KEYCODE_DPAD_UP
+            KeyEvent.KEYCODE_DPAD_RIGHT -> KeyEvent.KEYCODE_DPAD_DOWN
+            else -> return event
+        }
+        return KeyEvent(
+            event.downTime,
+            event.eventTime,
+            event.action,
+            mappedKeyCode,
+            event.repeatCount,
+            event.metaState,
+            event.deviceId,
+            event.scanCode,
+            event.flags,
+            event.source
+        )
+    }
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        val base = super.onCreateInputConnection(outAttrs) ?: return null
+        return object : InputConnectionWrapper(base, true) {
+            override fun sendKeyEvent(event: KeyEvent): Boolean {
+                return super.sendKeyEvent(translateSoftArrowKey(event))
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+        ) {
+            return super.dispatchKeyEvent(translateSoftArrowKey(event))
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun startActionMode(callback: ActionMode.Callback?): ActionMode? {
+        val wrapped = callback?.let { FloatingSafeActionModeCallback(it) }
+        return super.startActionMode(wrapped)
+    }
+
+    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
+        val wrapped = callback?.let { FloatingSafeActionModeCallback(it) }
+        return super.startActionMode(wrapped, type)
+    }
+
+    private inner class FloatingSafeActionModeCallback(
+        private val delegate: ActionMode.Callback
+    ) : ActionMode.Callback2() {
+
+        override fun onCreateActionMode(mode: ActionMode?, menu: Menu?): Boolean =
+            delegate.onCreateActionMode(mode, menu)
+
+        override fun onPrepareActionMode(mode: ActionMode?, menu: Menu?): Boolean =
+            delegate.onPrepareActionMode(mode, menu)
+
+        override fun onActionItemClicked(mode: ActionMode?, item: MenuItem?): Boolean =
+            delegate.onActionItemClicked(mode, item)
+
+        override fun onDestroyActionMode(mode: ActionMode?) {
+            delegate.onDestroyActionMode(mode)
+        }
+
+        override fun onGetContentRect(mode: ActionMode?, view: View?, outRect: Rect?) {
+            if (delegate is ActionMode.Callback2) {
+                delegate.onGetContentRect(mode, view, outRect)
+            } else {
+                super.onGetContentRect(mode, view, outRect)
+            }
+            if (view != null && outRect != null) {
+                // 下部のフローティングツールバー（スタイル・ルビ・ツール）と選択メニューが重ならないよう上側へ十分な余白を確保
+                val bottomSafeZonePx = (112f * resources.displayMetrics.density).toInt()
+                if (view.height > bottomSafeZonePx) {
+                    val maxBottom = (view.height - bottomSafeZonePx).coerceAtLeast(0)
+                    if (outRect.bottom > maxBottom) {
+                        val shift = outRect.bottom - maxBottom
+                        outRect.top = (outRect.top - shift).coerceAtLeast(0)
+                        outRect.bottom = maxBottom
+                    }
+                }
+            }
+        }
+    }
 }

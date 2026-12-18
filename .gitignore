@@ -45,3 +45,8 @@ app/build/
 
 # Firebase config (local only)
 app/google-services.json
+
+# Release signing keys and credentials (local only — NEVER commit)
+*.jks
+*.keystore
+keystore.properties
